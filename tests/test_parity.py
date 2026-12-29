@@ -144,18 +144,23 @@ def test_autograd_parity() -> None:
         assert max(e_o, e_dq, e_dk, e_dv) < 0.025 and rel_xb < 0.02, f"FAIL {label}: {(e_o, e_dq, e_dk, e_dv, e_xb, rel_xb)}"
         print(f"  [PASS {label:38s}] O={e_o:.5f} | dQ={e_dq:.5f} | dK={e_dk:.5f} | dV={e_dv:.5f} | dBeta_rel={rel_xb:.5f}")
 
-    # Test Quiet-HLC zero-value attention sink `sink_logit` (combined with `xor_bias`, exact O, dQ, dK, dV, dBeta, dSink!)
-    for label, N in [("GQA D=128 N=1024 Quiet-HLC sink+bias", 1024), ("GQA D=128 N=1037 Quiet-HLC non-32", 1037)]:
-        torch.manual_seed(88)
+    # Test Quiet-HLC zero-value attention sink `sink_logit` (fixed AND adaptive `tau = log(n_i) + delta`, even & non-32!)
+    for label, N, adapt in [
+        ("GQA D=128 N=1024 Quiet-HLC fixed",       1024, False),
+        ("GQA D=128 N=1037 Quiet-HLC fixed non32", 1037, False),
+        ("GQA D=128 N=1024 Quiet-HLC ADAPTIVE",    1024, True),
+        ("GQA D=128 N=1037 Quiet-HLC ADAPT non32", 1037, True),
+    ]:
+        torch.manual_seed(88 if not adapt else 99)
         q_r = (torch.randn(2, 8, N, 128, dtype=torch.bfloat16, device=dev) * 0.2).requires_grad_(True)
         k_r = (torch.randn(2, 2, N, 128, dtype=torch.bfloat16, device=dev) * 0.2).requires_grad_(True)
         v_r = (torch.randn(2, 2, N, 128, dtype=torch.bfloat16, device=dev) * 0.2).requires_grad_(True)
         xb_r = torch.linspace(-3.0, 0.5, 8, dtype=torch.float32, device=dev).requires_grad_(True)
-        sk_r = torch.linspace(1.0, 4.0, 8, dtype=torch.float32, device=dev).requires_grad_(True)
+        sk_r = torch.linspace(-1.5, 2.5, 8, dtype=torch.float32, device=dev).requires_grad_(True)
         do = torch.randn(2, 8, N, 128, dtype=torch.bfloat16, device=dev) * 0.2
         o_ref = reference_block_xor_cayley_attention(
             q_r, k_r, v_r, block_size=32, local_blocks=2, max_xor_blocks=6, layer_idx=3, num_layers=8, per_head=True,
-            xor_bias=xb_r, sink_logit=sk_r,
+            xor_bias=xb_r, sink_logit=sk_r, adaptive_sink=adapt,
         )
         o_ref.backward(do)
 
@@ -166,7 +171,7 @@ def test_autograd_parity() -> None:
         sk_t = sk_r.detach().clone().requires_grad_(True)
         o_got = block_xor_cayley_attention(
             q_t, k_t, v_t, block_size=32, local_blocks=2, max_xor_blocks=6, layer_idx=3, num_layers=8, per_head=True,
-            xor_bias=xb_t, sink_logit=sk_t,
+            xor_bias=xb_t, sink_logit=sk_t, adaptive_sink=adapt,
         )
         o_got.backward(do)
 
@@ -176,7 +181,7 @@ def test_autograd_parity() -> None:
         e_dv = (v_r.grad.float() - v_t.grad.float()).abs().max().item()
         rel_xb = (xb_r.grad.float() - xb_t.grad.float()).abs().max().item() / max(1e-6, xb_r.grad.float().abs().max().item())
         rel_sk = (sk_r.grad.float() - sk_t.grad.float()).abs().max().item() / max(1e-6, sk_r.grad.float().abs().max().item())
-        assert max(e_o, e_dq, e_dk, e_dv) < 0.025 and rel_xb < 0.02 and rel_sk < 0.02, f"FAIL {label}"
+        assert max(e_o, e_dq, e_dk, e_dv) < 0.025 and rel_xb < 0.02 and rel_sk < 0.02, f"FAIL {label}: {(e_o, e_dq, e_dk, e_dv, rel_xb, rel_sk)}"
         print(f"  [PASS {label:38s}] O={e_o:.5f} | dQ={e_dq:.5f} | dK={e_dk:.5f} | dV={e_dv:.5f} | dBeta={rel_xb:.5f} | dSink={rel_sk:.5f}")
 
 
