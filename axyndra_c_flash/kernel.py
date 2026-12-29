@@ -1,0 +1,487 @@
+"""Production Triton Tensor-Core Block-XOR-Cayley FlashAttention (Forward + Self-Transpose Backward).
+
+Features:
+  - Zero index table (`0 MB`) and zero CSC transpose table (`0 MB`) via XOR group automorphism & involution.
+  - Supports `head_dim in {64, 128}`, arbitrary sequence length `N` (non-multiples of `BLOCK` masked cleanly),
+    native Grouped-Query Attention (GQA: `H_q >= H_kv`, `H_q % H_kv == 0`, zero KV repeat copies),
+    and both `torch.bfloat16` and `torch.float16`.
+  - Exact FP32 online softmax & exact self-transpose `dQ / dK / dV` backward pass with zero atomic writes
+    for MHA (`H_q == H_kv`) and lock-free head-group reduction for GQA (`H_q > H_kv`).
+"""
+from __future__ import annotations
+
+import math
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import triton
+import triton.language as tl
+
+from .generators import build_block_cayley_shifts
+
+_SHIFT_TENSOR_CACHE: dict[tuple[int, int, torch.device], tuple[torch.Tensor, int]] = {}
+
+
+def _get_shifts_tensor(num_blocks: int, max_shifts: int, device: torch.device) -> tuple[torch.Tensor, int]:
+    key = (num_blocks, max_shifts, device)
+    cached = _SHIFT_TENSOR_CACHE.get(key)
+    if cached is None:
+        shifts = build_block_cayley_shifts(num_blocks, max_shifts) if max_shifts > 0 else []
+        n_sh = len(shifts)
+        # Keep a non-empty 1-element dummy buffer when n_sh == 0 so Triton always gets a valid pointer.
+        t = torch.tensor(shifts if n_sh > 0 else [0], dtype=torch.int32, device=device)
+        cached = (t, n_sh)
+        _SHIFT_TENSOR_CACHE[key] = cached
+    return cached
+
+
+@triton.jit
+def _bxor_fwd_kernel(
+    Q, K, V, SHIFTS, O, LSE,
+    s_qb, s_qh, s_qn, s_qd,
+    s_kb, s_kh, s_kn, s_kd,
+    s_vb, s_vh, s_vn, s_vd,
+    s_ob, s_oh, s_on, s_od,
+    s_lbh, s_ln,
+    H_Q, G_SIZE, N, sm_scale,
+    N_SHIFTS: tl.constexpr,
+    BLOCK: tl.constexpr,
+    HEAD_DIM: tl.constexpr,
+    LOCAL_BLOCKS: tl.constexpr,
+    EVEN_N: tl.constexpr,
+):
+    bq = tl.program_id(0)
+    bh = tl.program_id(1)
+    b_idx = bh // H_Q
+    hq = bh % H_Q
+    hkv = hq // G_SIZE
+
+    offs_m = bq * BLOCK + tl.arange(0, BLOCK)
+    offs_d = tl.arange(0, HEAD_DIM)
+    offs_n0 = tl.arange(0, BLOCK)
+
+    q_base = Q + b_idx * s_qb + hq * s_qh
+    k_base = K + b_idx * s_kb + hkv * s_kh
+    v_base = V + b_idx * s_vb + hkv * s_vh
+
+    if EVEN_N:
+        q = tl.load(q_base + offs_m[:, None] * s_qn + offs_d[None, :] * s_qd)
+    else:
+        q_mask = offs_m[:, None] < N
+        q = tl.load(q_base + offs_m[:, None] * s_qn + offs_d[None, :] * s_qd, mask=q_mask, other=0.0)
+
+    m_i = tl.full([BLOCK], -1e30, dtype=tl.float32)
+    l_i = tl.zeros([BLOCK], dtype=tl.float32)
+    acc = tl.zeros([BLOCK, HEAD_DIM], dtype=tl.float32)
+
+    loc_start = tl.maximum(0, bq - LOCAL_BLOCKS + 1)
+
+    # 1) Local causal blocks [loc_start .. bq]
+    for bk in range(loc_start, bq + 1):
+        offs_n = bk * BLOCK + offs_n0
+        if EVEN_N:
+            k = tl.load(k_base + offs_n[:, None] * s_kn + offs_d[None, :] * s_kd)
+            v = tl.load(v_base + offs_n[:, None] * s_vn + offs_d[None, :] * s_vd)
+        else:
+            k_mask = offs_n[:, None] < N
+            k = tl.load(k_base + offs_n[:, None] * s_kn + offs_d[None, :] * s_kd, mask=k_mask, other=0.0)
+            v = tl.load(v_base + offs_n[:, None] * s_vn + offs_d[None, :] * s_vd, mask=k_mask, other=0.0)
+        qk = tl.dot(q, tl.trans(k)) * sm_scale
+        if bk == bq:
+            causal_ok = offs_n[None, :] <= offs_m[:, None]
+            if not EVEN_N:
+                causal_ok = causal_ok & (offs_n[None, :] < N)
+            qk = tl.where(causal_ok, qk, -1e30)
+        m_ij = tl.maximum(m_i, tl.max(qk, 1))
+        p = tl.exp(qk - m_ij[:, None])
+        alpha = tl.exp(m_i - m_ij)
+        l_i = l_i * alpha + tl.sum(p, 1)
+        acc = acc * alpha[:, None] + tl.dot(p.to(q.dtype), v)
+        m_i = m_ij
+
+    # 2) Zero-table causal Block-XOR-Cayley jumps: bk = bq ^ shift[p] (`bk < loc_start`)
+    for p_idx in range(N_SHIFTS):
+        s = tl.load(SHIFTS + p_idx)
+        bk = bq ^ s
+        if bk < loc_start:
+            offs_n = bk * BLOCK + offs_n0
+            k = tl.load(k_base + offs_n[:, None] * s_kn + offs_d[None, :] * s_kd)
+            v = tl.load(v_base + offs_n[:, None] * s_vn + offs_d[None, :] * s_vd)
+            qk = tl.dot(q, tl.trans(k)) * sm_scale
+            m_ij = tl.maximum(m_i, tl.max(qk, 1))
+            p = tl.exp(qk - m_ij[:, None])
+            alpha = tl.exp(m_i - m_ij)
+            l_i = l_i * alpha + tl.sum(p, 1)
+            acc = acc * alpha[:, None] + tl.dot(p.to(q.dtype), v)
+            m_i = m_ij
+
+    lse = m_i + tl.log(tl.maximum(l_i, 1e-30))
+    o = (acc / tl.maximum(l_i[:, None], 1e-30)).to(q.dtype)
+    o_base = O + b_idx * s_ob + hq * s_oh
+    if EVEN_N:
+        tl.store(o_base + offs_m[:, None] * s_on + offs_d[None, :] * s_od, o)
+        tl.store(LSE + bh * s_lbh + offs_m * s_ln, lse)
+    else:
+        m_ok = offs_m < N
+        tl.store(o_base + offs_m[:, None] * s_on + offs_d[None, :] * s_od, o, mask=m_ok[:, None])
+        tl.store(LSE + bh * s_lbh + offs_m * s_ln, lse, mask=m_ok)
+
+
+@triton.jit
+def _bxor_bwd_dq_kernel(
+    Q, K, V, DO, LSE, DELTA, SHIFTS, DQ,
+    s_qb, s_qh, s_qn, s_qd,
+    s_kb, s_kh, s_kn, s_kd,
+    s_lbh, s_ln,
+    H_Q, G_SIZE, N, sm_scale,
+    N_SHIFTS: tl.constexpr,
+    BLOCK: tl.constexpr,
+    HEAD_DIM: tl.constexpr,
+    LOCAL_BLOCKS: tl.constexpr,
+    EVEN_N: tl.constexpr,
+):
+    bq = tl.program_id(0)
+    bh = tl.program_id(1)
+    b_idx = bh // H_Q
+    hq = bh % H_Q
+    hkv = hq // G_SIZE
+
+    offs_m = bq * BLOCK + tl.arange(0, BLOCK)
+    offs_d = tl.arange(0, HEAD_DIM)
+    offs_n0 = tl.arange(0, BLOCK)
+
+    q_base = Q + b_idx * s_qb + hq * s_qh
+    do_base = DO + b_idx * s_qb + hq * s_qh
+    k_base = K + b_idx * s_kb + hkv * s_kh
+    v_base = V + b_idx * s_kb + hkv * s_kh
+
+    if EVEN_N:
+        q = tl.load(q_base + offs_m[:, None] * s_qn + offs_d[None, :] * s_qd)
+        do = tl.load(do_base + offs_m[:, None] * s_qn + offs_d[None, :] * s_qd)
+        lse = tl.load(LSE + bh * s_lbh + offs_m * s_ln)
+        delta = tl.load(DELTA + bh * s_lbh + offs_m * s_ln)
+    else:
+        m_ok = offs_m < N
+        q = tl.load(q_base + offs_m[:, None] * s_qn + offs_d[None, :] * s_qd, mask=m_ok[:, None], other=0.0)
+        do = tl.load(do_base + offs_m[:, None] * s_qn + offs_d[None, :] * s_qd, mask=m_ok[:, None], other=0.0)
+        lse = tl.load(LSE + bh * s_lbh + offs_m * s_ln, mask=m_ok, other=0.0)
+        delta = tl.load(DELTA + bh * s_lbh + offs_m * s_ln, mask=m_ok, other=0.0)
+
+    dq = tl.zeros([BLOCK, HEAD_DIM], dtype=tl.float32)
+    loc_start = tl.maximum(0, bq - LOCAL_BLOCKS + 1)
+
+    for bk in range(loc_start, bq + 1):
+        offs_n = bk * BLOCK + offs_n0
+        if EVEN_N:
+            k = tl.load(k_base + offs_n[:, None] * s_kn + offs_d[None, :] * s_kd)
+            v = tl.load(v_base + offs_n[:, None] * s_kn + offs_d[None, :] * s_kd)
+        else:
+            n_ok = offs_n[:, None] < N
+            k = tl.load(k_base + offs_n[:, None] * s_kn + offs_d[None, :] * s_kd, mask=n_ok, other=0.0)
+            v = tl.load(v_base + offs_n[:, None] * s_kn + offs_d[None, :] * s_kd, mask=n_ok, other=0.0)
+        qk = tl.dot(q, tl.trans(k)) * sm_scale
+        if bk == bq:
+            ok = offs_n[None, :] <= offs_m[:, None]
+            if not EVEN_N:
+                ok = ok & (offs_n[None, :] < N) & (offs_m[:, None] < N)
+            qk = tl.where(ok, qk, -1e30)
+        p = tl.exp(qk - lse[:, None])
+        dp = tl.dot(do, tl.trans(v))
+        ds = (p * (dp - delta[:, None]) * sm_scale).to(q.dtype)
+        dq += tl.dot(ds, k)
+
+    for p_idx in range(N_SHIFTS):
+        s = tl.load(SHIFTS + p_idx)
+        bk = bq ^ s
+        if bk < loc_start:
+            offs_n = bk * BLOCK + offs_n0
+            k = tl.load(k_base + offs_n[:, None] * s_kn + offs_d[None, :] * s_kd)
+            v = tl.load(v_base + offs_n[:, None] * s_kn + offs_d[None, :] * s_kd)
+            qk = tl.dot(q, tl.trans(k)) * sm_scale
+            if not EVEN_N:
+                qk = tl.where(offs_m[:, None] < N, qk, -1e30)
+            p = tl.exp(qk - lse[:, None])
+            dp = tl.dot(do, tl.trans(v))
+            ds = (p * (dp - delta[:, None]) * sm_scale).to(q.dtype)
+            dq += tl.dot(ds, k)
+
+    dq_base = DQ + b_idx * s_qb + hq * s_qh
+    if EVEN_N:
+        tl.store(dq_base + offs_m[:, None] * s_qn + offs_d[None, :] * s_qd, dq.to(q.dtype))
+    else:
+        tl.store(dq_base + offs_m[:, None] * s_qn + offs_d[None, :] * s_qd, dq.to(q.dtype), mask=offs_m[:, None] < N)
+
+
+@triton.jit
+def _bxor_bwd_dkv_kernel(
+    Q, K, V, DO, LSE, DELTA, SHIFTS, DK, DV,
+    s_qb, s_qh, s_qn, s_qd,
+    s_kb, s_kh, s_kn, s_kd,
+    s_lbh, s_ln,
+    H_Q, H_KV, G_SIZE, N, NB, sm_scale,
+    N_SHIFTS: tl.constexpr,
+    BLOCK: tl.constexpr,
+    HEAD_DIM: tl.constexpr,
+    LOCAL_BLOCKS: tl.constexpr,
+    EVEN_N: tl.constexpr,
+):
+    # SELF-TRANSPOSE + LOCK-FREE GQA REDUCTION:
+    # One program per `(key_block bk, batch b, kv_head hkv)` accumulates over all `G_SIZE` query heads in group!
+    # ZERO CSC transpose table, ZERO atomic adds!
+    bk = tl.program_id(0)
+    bkv = tl.program_id(1)
+    b_idx = bkv // H_KV
+    hkv = bkv % H_KV
+
+    offs_n = bk * BLOCK + tl.arange(0, BLOCK)
+    offs_d = tl.arange(0, HEAD_DIM)
+    offs_m0 = tl.arange(0, BLOCK)
+
+    k_base = K + b_idx * s_kb + hkv * s_kh
+    v_base = V + b_idx * s_kb + hkv * s_kh
+    if EVEN_N:
+        k = tl.load(k_base + offs_n[:, None] * s_kn + offs_d[None, :] * s_kd)
+        v = tl.load(v_base + offs_n[:, None] * s_kn + offs_d[None, :] * s_kd)
+    else:
+        n_ok = offs_n[:, None] < N
+        k = tl.load(k_base + offs_n[:, None] * s_kn + offs_d[None, :] * s_kd, mask=n_ok, other=0.0)
+        v = tl.load(v_base + offs_n[:, None] * s_kn + offs_d[None, :] * s_kd, mask=n_ok, other=0.0)
+
+    dk = tl.zeros([BLOCK, HEAD_DIM], dtype=tl.float32)
+    dv = tl.zeros([BLOCK, HEAD_DIM], dtype=tl.float32)
+
+    loc_end = tl.minimum(NB, bk + LOCAL_BLOCKS)
+    min_bq = bk + LOCAL_BLOCKS
+    hq_start = hkv * G_SIZE
+
+    for g in range(0, G_SIZE):
+        hq = hq_start + g
+        bh = b_idx * H_Q + hq
+        q_base = Q + b_idx * s_qb + hq * s_qh
+        do_base = DO + b_idx * s_qb + hq * s_qh
+
+        # 1) Local query blocks [bk .. loc_end - 1]
+        for bq in range(bk, loc_end):
+            offs_m = bq * BLOCK + offs_m0
+            if EVEN_N:
+                q = tl.load(q_base + offs_m[:, None] * s_qn + offs_d[None, :] * s_qd)
+                do = tl.load(do_base + offs_m[:, None] * s_qn + offs_d[None, :] * s_qd)
+                lse = tl.load(LSE + bh * s_lbh + offs_m * s_ln)
+                delta = tl.load(DELTA + bh * s_lbh + offs_m * s_ln)
+            else:
+                m_ok = offs_m < N
+                q = tl.load(q_base + offs_m[:, None] * s_qn + offs_d[None, :] * s_qd, mask=m_ok[:, None], other=0.0)
+                do = tl.load(do_base + offs_m[:, None] * s_qn + offs_d[None, :] * s_qd, mask=m_ok[:, None], other=0.0)
+                lse = tl.load(LSE + bh * s_lbh + offs_m * s_ln, mask=m_ok, other=0.0)
+                delta = tl.load(DELTA + bh * s_lbh + offs_m * s_ln, mask=m_ok, other=0.0)
+            qk = tl.dot(q, tl.trans(k)) * sm_scale
+            if bq == bk:
+                ok = offs_n[None, :] <= offs_m[:, None]
+                if not EVEN_N:
+                    ok = ok & (offs_m[:, None] < N) & (offs_n[None, :] < N)
+                qk = tl.where(ok, qk, -1e30)
+            elif not EVEN_N:
+                qk = tl.where((offs_m[:, None] < N) & (offs_n[None, :] < N), qk, -1e30)
+            p = tl.exp(qk - lse[:, None])
+            dv += tl.dot(tl.trans(p.to(k.dtype)), do)
+            dp = tl.dot(do, tl.trans(v))
+            ds = (p * (dp - delta[:, None]) * sm_scale).to(k.dtype)
+            dk += tl.dot(tl.trans(ds), q)
+
+        # 2) Self-transpose XOR-Cayley query blocks `bq = bk ^ shift[p]` with `bk + LOCAL_BLOCKS <= bq < NB`
+        for p_idx in range(N_SHIFTS):
+            s = tl.load(SHIFTS + p_idx)
+            bq = bk ^ s
+            if (bq >= min_bq) and (bq < NB):
+                offs_m = bq * BLOCK + offs_m0
+                if EVEN_N:
+                    q = tl.load(q_base + offs_m[:, None] * s_qn + offs_d[None, :] * s_qd)
+                    do = tl.load(do_base + offs_m[:, None] * s_qn + offs_d[None, :] * s_qd)
+                    lse = tl.load(LSE + bh * s_lbh + offs_m * s_ln)
+                    delta = tl.load(DELTA + bh * s_lbh + offs_m * s_ln)
+                else:
+                    m_ok = offs_m < N
+                    q = tl.load(q_base + offs_m[:, None] * s_qn + offs_d[None, :] * s_qd, mask=m_ok[:, None], other=0.0)
+                    do = tl.load(do_base + offs_m[:, None] * s_qn + offs_d[None, :] * s_qd, mask=m_ok[:, None], other=0.0)
+                    lse = tl.load(LSE + bh * s_lbh + offs_m * s_ln, mask=m_ok, other=0.0)
+                    delta = tl.load(DELTA + bh * s_lbh + offs_m * s_ln, mask=m_ok, other=0.0)
+                qk = tl.dot(q, tl.trans(k)) * sm_scale
+                if not EVEN_N:
+                    qk = tl.where(offs_m[:, None] < N, qk, -1e30)
+                p = tl.exp(qk - lse[:, None])
+                dv += tl.dot(tl.trans(p.to(k.dtype)), do)
+                dp = tl.dot(do, tl.trans(v))
+                ds = (p * (dp - delta[:, None]) * sm_scale).to(k.dtype)
+                dk += tl.dot(tl.trans(ds), q)
+
+    dk_base = DK + b_idx * s_kb + hkv * s_kh
+    dv_base = DV + b_idx * s_kb + hkv * s_kh
+    if EVEN_N:
+        tl.store(dk_base + offs_n[:, None] * s_kn + offs_d[None, :] * s_kd, dk.to(k.dtype))
+        tl.store(dv_base + offs_n[:, None] * s_kn + offs_d[None, :] * s_kd, dv.to(k.dtype))
+    else:
+        n_ok = offs_n[:, None] < N
+        tl.store(dk_base + offs_n[:, None] * s_kn + offs_d[None, :] * s_kd, dk.to(k.dtype), mask=n_ok)
+        tl.store(dv_base + offs_n[:, None] * s_kn + offs_d[None, :] * s_kd, dv.to(k.dtype), mask=n_ok)
+
+
+class BlockXORCayleyFlashAttn(torch.autograd.Function):
+    """Autograd-enabled Zero-Table Tensor-Core Block-XOR-Cayley FlashAttention."""
+
+    @staticmethod
+    def forward(
+        ctx,
+        q: torch.Tensor,
+        k: torch.Tensor,
+        v: torch.Tensor,
+        block_size: int = 32,
+        local_blocks: int = 2,
+        max_xor_blocks: int = 14,
+        sm_scale: float | None = None,
+    ) -> torch.Tensor:
+        assert q.dim() == 4 and k.dim() == 4 and v.dim() == 4, "Expected [B, H, N, D]"
+        B, H_q, N, D = q.shape
+        Bk, H_kv, Nk, Dk = k.shape
+        assert B == Bk and N == Nk and D == Dk and v.shape == k.shape
+        assert D in (64, 128), f"Supported head_dim in (64, 128), got {D}"
+        assert H_q % H_kv == 0, f"H_q ({H_q}) must be divisible by H_kv ({H_kv})"
+        assert q.dtype in (torch.bfloat16, torch.float16), f"Expected bf16/fp16, got {q.dtype}"
+
+        q = q.contiguous()
+        k = k.contiguous()
+        v = v.contiguous()
+        g_size = H_q // H_kv
+        nb = (N + block_size - 1) // block_size
+        even_n = (N % block_size) == 0
+        scale = (1.0 / math.sqrt(D)) if sm_scale is None else float(sm_scale)
+        shifts_t, n_shifts = _get_shifts_tensor(nb, max_xor_blocks, q.device)
+
+        o = torch.empty_like(q)
+        lse = torch.empty((B * H_q, N), dtype=torch.float32, device=q.device)
+        grid = (nb, B * H_q)
+        _bxor_fwd_kernel[grid](
+            q, k, v, shifts_t, o, lse,
+            q.stride(0), q.stride(1), q.stride(2), q.stride(3),
+            k.stride(0), k.stride(1), k.stride(2), k.stride(3),
+            v.stride(0), v.stride(1), v.stride(2), v.stride(3),
+            o.stride(0), o.stride(1), o.stride(2), o.stride(3),
+            lse.stride(0), lse.stride(1),
+            H_q, g_size, N, scale,
+            N_SHIFTS=n_shifts,
+            BLOCK=block_size, HEAD_DIM=D, LOCAL_BLOCKS=local_blocks, EVEN_N=even_n,
+            num_warps=4, num_stages=2,
+        )
+        ctx.save_for_backward(q, k, v, o, lse, shifts_t)
+        ctx.meta = (B, H_q, H_kv, g_size, N, nb, D, block_size, local_blocks, n_shifts, even_n, scale)
+        return o
+
+    @staticmethod
+    def backward(ctx, do: torch.Tensor):
+        q, k, v, o, lse, shifts_t = ctx.saved_tensors
+        B, H_q, H_kv, g_size, N, nb, D, block_size, local_blocks, n_shifts, even_n, scale = ctx.meta
+        do = do.to(q.dtype).contiguous()
+        delta = (o.float() * do.float()).sum(dim=-1).view(B * H_q, N).contiguous()
+        dq = torch.empty_like(q)
+        dk = torch.empty_like(k)
+        dv = torch.empty_like(v)
+
+        _bxor_bwd_dq_kernel[(nb, B * H_q)](
+            q, k, v, do, lse, delta, shifts_t, dq,
+            q.stride(0), q.stride(1), q.stride(2), q.stride(3),
+            k.stride(0), k.stride(1), k.stride(2), k.stride(3),
+            lse.stride(0), lse.stride(1),
+            H_q, g_size, N, scale,
+            N_SHIFTS=n_shifts,
+            BLOCK=block_size, HEAD_DIM=D, LOCAL_BLOCKS=local_blocks, EVEN_N=even_n,
+            num_warps=4, num_stages=2,
+        )
+        _bxor_bwd_dkv_kernel[(nb, B * H_kv)](
+            q, k, v, do, lse, delta, shifts_t, dk, dv,
+            q.stride(0), q.stride(1), q.stride(2), q.stride(3),
+            k.stride(0), k.stride(1), k.stride(2), k.stride(3),
+            lse.stride(0), lse.stride(1),
+            H_q, H_kv, g_size, N, nb, scale,
+            N_SHIFTS=n_shifts,
+            BLOCK=block_size, HEAD_DIM=D, LOCAL_BLOCKS=local_blocks, EVEN_N=even_n,
+            num_warps=4, num_stages=2,
+        )
+        return dq, dk, dv, None, None, None, None
+
+
+def block_xor_cayley_attention(
+    q: torch.Tensor,
+    k: torch.Tensor,
+    v: torch.Tensor,
+    block_size: int = 32,
+    local_blocks: int = 2,
+    max_xor_blocks: int = 14,
+    sm_scale: float | None = None,
+) -> torch.Tensor:
+    """Drop-in Zero-Table Tensor-Core Block-XOR-Cayley FlashAttention (`[B, H, N, D]`)."""
+    if q.is_cuda and torch.is_autocast_enabled("cuda"):
+        amp_dt = torch.get_autocast_dtype("cuda")
+        if amp_dt in (torch.bfloat16, torch.float16):
+            if q.dtype != amp_dt:
+                q = q.to(amp_dt)
+            if k.dtype != amp_dt:
+                k = k.to(amp_dt)
+            if v.dtype != amp_dt:
+                v = v.to(amp_dt)
+    return BlockXORCayleyFlashAttn.apply(q, k, v, block_size, local_blocks, max_xor_blocks, sm_scale)
+
+
+def reference_block_xor_cayley_attention(
+    q: torch.Tensor,
+    k: torch.Tensor,
+    v: torch.Tensor,
+    block_size: int = 32,
+    local_blocks: int = 2,
+    max_xor_blocks: int = 14,
+    sm_scale: float | None = None,
+) -> torch.Tensor:
+    """Exact PyTorch reference implementation for unit testing and parity verification (supports GQA & arbitrary N)."""
+    B, H_q, N, D = q.shape
+    H_kv = k.shape[1]
+    g_size = H_q // H_kv
+    if g_size > 1:
+        k_exp = k.repeat_interleave(g_size, dim=1)
+        v_exp = v.repeat_interleave(g_size, dim=1)
+    else:
+        k_exp, v_exp = k, v
+    nb = (N + block_size - 1) // block_size
+    shifts = build_block_cayley_shifts(nb, max_xor_blocks)
+    mask = torch.zeros((N, N), dtype=torch.bool, device=q.device)
+    for bq in range(nb):
+        q0, q1 = bq * block_size, min(N, (bq + 1) * block_size)
+        ls = max(0, bq - local_blocks + 1)
+        for bk in range(ls, bq + 1):
+            k0, k1 = bk * block_size, min(N, (bk + 1) * block_size)
+            if bk == bq:
+                sz = q1 - q0
+                mask[q0:q1, k0:k1] = torch.tril(torch.ones((sz, sz), dtype=torch.bool, device=q.device))
+            else:
+                mask[q0:q1, k0:k1] = True
+        for s in shifts:
+            bk = bq ^ s
+            if bk < ls:
+                k0, k1 = bk * block_size, min(N, (bk + 1) * block_size)
+                mask[q0:q1, k0:k1] = True
+    scale = (1.0 / math.sqrt(D)) if sm_scale is None else float(sm_scale)
+    scores = torch.matmul(q.float(), k_exp.float().transpose(-2, -1)) * scale
+    scores = scores.masked_fill(~mask.view(1, 1, N, N), float("-inf"))
+    probs = F.softmax(scores, dim=-1).to(v.dtype)
+    return torch.matmul(probs, v_exp)
+
+
+class BlockXORCayleyAttention(nn.Module):
+    """Convenient `nn.Module` wrapper for Block-XOR-Cayley FlashAttention."""
+
+    def __init__(self, block_size: int = 32, local_blocks: int = 2, max_xor_blocks: int = 14):
+        super().__init__()
+        self.block_size = block_size
+        self.local_blocks = local_blocks
+        self.max_xor_blocks = max_xor_blocks
+
+    def forward(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+        return block_xor_cayley_attention(q, k, v, self.block_size, self.local_blocks, self.max_xor_blocks)

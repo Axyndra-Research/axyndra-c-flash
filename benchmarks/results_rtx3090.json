@@ -1,0 +1,150 @@
+{
+  "run_id": "AXYNDRA-C-FLASH-E2E-BENCH-3090",
+  "gpu": "NVIDIA GeForce RTX 3090",
+  "data_source": "HuggingFaceFW/fineweb-edu (sample-10BT, GPT-2 BPE)",
+  "kernel_fwd_bwd": {
+    "MHA_D64_H16": [
+      {
+        "N": 2048,
+        "max_keys": 256,
+        "flash_ms": 1.532,
+        "cflash_ms": 0.584,
+        "speedup": 2.63
+      },
+      {
+        "N": 4096,
+        "max_keys": 256,
+        "flash_ms": 4.506,
+        "cflash_ms": 1.494,
+        "speedup": 3.02
+      },
+      {
+        "N": 8192,
+        "max_keys": 384,
+        "flash_ms": 15.002,
+        "cflash_ms": 1.691,
+        "speedup": 8.87
+      },
+      {
+        "N": 16384,
+        "max_keys": 512,
+        "flash_ms": 57.818,
+        "cflash_ms": 4.153,
+        "speedup": 13.92
+      },
+      {
+        "N": 32768,
+        "max_keys": 512,
+        "flash_ms": 228.859,
+        "cflash_ms": 8.616,
+        "speedup": 26.56
+      },
+      {
+        "N": 65536,
+        "max_keys": 512,
+        "flash_ms": 932.959,
+        "cflash_ms": 17.778,
+        "speedup": 52.48
+      }
+    ],
+    "GQA_D128_Hq16_Hkv4": [
+      {
+        "N": 2048,
+        "max_keys": 256,
+        "flash_ms": 2.313,
+        "cflash_ms": 0.746,
+        "speedup": 3.1
+      },
+      {
+        "N": 4096,
+        "max_keys": 256,
+        "flash_ms": 7.993,
+        "cflash_ms": 1.706,
+        "speedup": 4.68
+      },
+      {
+        "N": 8192,
+        "max_keys": 384,
+        "flash_ms": 29.569,
+        "cflash_ms": 3.447,
+        "speedup": 8.58
+      },
+      {
+        "N": 16384,
+        "max_keys": 512,
+        "flash_ms": 115.741,
+        "cflash_ms": 8.468,
+        "speedup": 13.67
+      },
+      {
+        "N": 32768,
+        "max_keys": 512,
+        "flash_ms": 455.927,
+        "cflash_ms": 17.189,
+        "speedup": 26.52
+      },
+      {
+        "N": 65536,
+        "max_keys": 512,
+        "flash_ms": 1821.494,
+        "cflash_ms": 35.309,
+        "speedup": 51.59
+      }
+    ]
+  },
+  "e2e_bpe_training": {
+    "N4096": {
+      "flash_dense": {
+        "params_m": 49.33,
+        "ms_per_step": 203.35,
+        "train_tok_s": 80569.1,
+        "val_loss": 5.7646,
+        "val_ppl": 318.81
+      },
+      "sliding_window": {
+        "params_m": 49.33,
+        "ms_per_step": 176.71,
+        "train_tok_s": 92719.0,
+        "val_loss": 5.372,
+        "val_ppl": 215.29
+      },
+      "block_sub_same": {
+        "params_m": 49.33,
+        "ms_per_step": 421.5,
+        "train_tok_s": 38870.8,
+        "val_loss": 5.5017,
+        "val_ppl": 245.11
+      },
+      "block_xor_cayley": {
+        "params_m": 49.33,
+        "ms_per_step": 178.62,
+        "train_tok_s": 91725.2,
+        "val_loss": 5.4321,
+        "val_ppl": 228.63
+      }
+    },
+    "N16384": {
+      "flash_dense": {
+        "params_m": 49.33,
+        "ms_per_step": 289.51,
+        "train_tok_s": 56593.1,
+        "val_loss": 6.3795,
+        "val_ppl": 589.64
+      },
+      "sliding_window": {
+        "params_m": 49.33,
+        "ms_per_step": 177.5,
+        "train_tok_s": 92304.5,
+        "val_loss": 5.8267,
+        "val_ppl": 339.25
+      },
+      "block_xor_cayley": {
+        "params_m": 49.33,
+        "ms_per_step": 181.85,
+        "train_tok_s": 90097.7,
+        "val_loss": 6.0631,
+        "val_ppl": 429.7
+      }
+    }
+  }
+}
