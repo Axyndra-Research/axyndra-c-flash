@@ -1,0 +1,351 @@
+﻿{
+  "gpu": "NVIDIA GeForce RTX 3090",
+  "pytorch": "2.13.0a0+9186a08b2c.nv26.07",
+  "N": 65536,
+  "num_layers": 16,
+  "rounds": 32,
+  "configs": {
+    "MHA_D64_H16": {
+      "flash2_dense": {
+        "n": 32,
+        "median_ms": 960.8,
+        "mean_ms": 960.009,
+        "min_ms": 938.253,
+        "p95_ms": 971.532,
+        "ci95_median_ms": [
+          957.2559,
+          962.8261
+        ]
+      },
+      "k_results": {
+        "8": {
+          "hlc": {
+            "n": 32,
+            "median_ms": 14.215,
+            "mean_ms": 14.205,
+            "min_ms": 13.866,
+            "p95_ms": 14.396,
+            "ci95_median_ms": [
+              14.1734,
+              14.3098
+            ]
+          },
+          "quiet_hlc": {
+            "n": 32,
+            "median_ms": 14.434,
+            "mean_ms": 14.407,
+            "min_ms": 14.017,
+            "p95_ms": 14.763,
+            "ci95_median_ms": [
+              14.3406,
+              14.4909
+            ]
+          },
+          "speedup_hlc_median": 67.53,
+          "speedup_hlc_ci95": [
+            67.1916,
+            67.9575
+          ],
+          "speedup_quiet_median": 66.63,
+          "speedup_quiet_ci95": [
+            66.325,
+            67.0064
+          ],
+          "quiet_overhead_pct_median": 1.37,
+          "quiet_overhead_pct_ci95": [
+            0.9962,
+            1.7661
+          ]
+        },
+        "12": {
+          "hlc": {
+            "n": 32,
+            "median_ms": 17.354,
+            "mean_ms": 17.342,
+            "min_ms": 17.074,
+            "p95_ms": 17.52,
+            "ci95_median_ms": [
+              17.2889,
+              17.4342
+            ]
+          },
+          "quiet_hlc": {
+            "n": 32,
+            "median_ms": 17.741,
+            "mean_ms": 17.718,
+            "min_ms": 17.457,
+            "p95_ms": 17.874,
+            "ci95_median_ms": [
+              17.6954,
+              17.7856
+            ]
+          },
+          "speedup_hlc_median": 55.32,
+          "speedup_hlc_ci95": [
+            55.0144,
+            55.6375
+          ],
+          "speedup_quiet_median": 54.28,
+          "speedup_quiet_ci95": [
+            53.969,
+            54.4488
+          ],
+          "quiet_overhead_pct_median": 2.13,
+          "quiet_overhead_pct_ci95": [
+            1.7687,
+            2.5888
+          ]
+        },
+        "14": {
+          "hlc": {
+            "n": 32,
+            "median_ms": 19.144,
+            "mean_ms": 19.161,
+            "min_ms": 18.922,
+            "p95_ms": 19.364,
+            "ci95_median_ms": [
+              19.0885,
+              19.2006
+            ]
+          },
+          "quiet_hlc": {
+            "n": 32,
+            "median_ms": 19.254,
+            "mean_ms": 19.235,
+            "min_ms": 18.834,
+            "p95_ms": 19.552,
+            "ci95_median_ms": [
+              19.1418,
+              19.3443
+            ]
+          },
+          "speedup_hlc_median": 50.1,
+          "speedup_hlc_ci95": [
+            49.8959,
+            50.3773
+          ],
+          "speedup_quiet_median": 49.81,
+          "speedup_quiet_ci95": [
+            49.6172,
+            49.9362
+          ],
+          "quiet_overhead_pct_median": 0.44,
+          "quiet_overhead_pct_ci95": [
+            0.1776,
+            0.7095
+          ]
+        },
+        "16": {
+          "hlc": {
+            "n": 32,
+            "median_ms": 20.564,
+            "mean_ms": 20.552,
+            "min_ms": 20.06,
+            "p95_ms": 20.838,
+            "ci95_median_ms": [
+              20.4812,
+              20.6069
+            ]
+          },
+          "quiet_hlc": {
+            "n": 32,
+            "median_ms": 20.682,
+            "mean_ms": 20.7,
+            "min_ms": 20.309,
+            "p95_ms": 20.982,
+            "ci95_median_ms": [
+              20.6029,
+              20.7465
+            ]
+          },
+          "speedup_hlc_median": 46.73,
+          "speedup_hlc_ci95": [
+            46.487,
+            46.9359
+          ],
+          "speedup_quiet_median": 46.41,
+          "speedup_quiet_ci95": [
+            46.1691,
+            46.6552
+          ],
+          "quiet_overhead_pct_median": 0.75,
+          "quiet_overhead_pct_ci95": [
+            0.4789,
+            0.9405
+          ]
+        }
+      }
+    },
+    "GQA_D128_Hq16_Hkv4": {
+      "flash2_dense": {
+        "n": 32,
+        "median_ms": 1861.401,
+        "mean_ms": 1860.291,
+        "min_ms": 1845.547,
+        "p95_ms": 1866.08,
+        "ci95_median_ms": [
+          1859.3298,
+          1863.1021
+        ]
+      },
+      "k_results": {
+        "8": {
+          "hlc": {
+            "n": 32,
+            "median_ms": 28.18,
+            "mean_ms": 28.181,
+            "min_ms": 27.871,
+            "p95_ms": 28.367,
+            "ci95_median_ms": [
+              28.1366,
+              28.2205
+            ]
+          },
+          "quiet_hlc": {
+            "n": 32,
+            "median_ms": 28.479,
+            "mean_ms": 28.448,
+            "min_ms": 28.107,
+            "p95_ms": 28.79,
+            "ci95_median_ms": [
+              28.2691,
+              28.5533
+            ]
+          },
+          "speedup_hlc_median": 65.97,
+          "speedup_hlc_ci95": [
+            65.92,
+            66.1766
+          ],
+          "speedup_quiet_median": 65.33,
+          "speedup_quiet_ci95": [
+            65.2885,
+            65.7494
+          ],
+          "quiet_overhead_pct_median": 1.07,
+          "quiet_overhead_pct_ci95": [
+            0.6053,
+            1.375
+          ]
+        },
+        "12": {
+          "hlc": {
+            "n": 32,
+            "median_ms": 34.252,
+            "mean_ms": 34.318,
+            "min_ms": 33.916,
+            "p95_ms": 34.691,
+            "ci95_median_ms": [
+              34.2145,
+              34.3443
+            ]
+          },
+          "quiet_hlc": {
+            "n": 32,
+            "median_ms": 34.429,
+            "mean_ms": 34.448,
+            "min_ms": 33.986,
+            "p95_ms": 34.986,
+            "ci95_median_ms": [
+              34.3044,
+              34.4922
+            ]
+          },
+          "speedup_hlc_median": 54.28,
+          "speedup_hlc_ci95": [
+            54.1467,
+            54.4129
+          ],
+          "speedup_quiet_median": 54.08,
+          "speedup_quiet_ci95": [
+            53.927,
+            54.2635
+          ],
+          "quiet_overhead_pct_median": 0.37,
+          "quiet_overhead_pct_ci95": [
+            0.0643,
+            0.7136
+          ]
+        },
+        "14": {
+          "hlc": {
+            "n": 32,
+            "median_ms": 37.298,
+            "mean_ms": 37.404,
+            "min_ms": 36.903,
+            "p95_ms": 37.887,
+            "ci95_median_ms": [
+              37.22,
+              37.4378
+            ]
+          },
+          "quiet_hlc": {
+            "n": 32,
+            "median_ms": 37.443,
+            "mean_ms": 37.568,
+            "min_ms": 36.844,
+            "p95_ms": 38.369,
+            "ci95_median_ms": [
+              37.3547,
+              37.5832
+            ]
+          },
+          "speedup_hlc_median": 49.82,
+          "speedup_hlc_ci95": [
+            49.7112,
+            50.015
+          ],
+          "speedup_quiet_median": 49.62,
+          "speedup_quiet_ci95": [
+            49.5121,
+            49.8549
+          ],
+          "quiet_overhead_pct_median": 0.43,
+          "quiet_overhead_pct_ci95": [
+            0.1881,
+            0.6566
+          ]
+        },
+        "16": {
+          "hlc": {
+            "n": 32,
+            "median_ms": 40.24,
+            "mean_ms": 40.363,
+            "min_ms": 39.86,
+            "p95_ms": 41.491,
+            "ci95_median_ms": [
+              40.1258,
+              40.3112
+            ]
+          },
+          "quiet_hlc": {
+            "n": 32,
+            "median_ms": 40.264,
+            "mean_ms": 40.401,
+            "min_ms": 39.748,
+            "p95_ms": 41.296,
+            "ci95_median_ms": [
+              40.1766,
+              40.4221
+            ]
+          },
+          "speedup_hlc_median": 46.27,
+          "speedup_hlc_ci95": [
+            46.1371,
+            46.4048
+          ],
+          "speedup_quiet_median": 46.18,
+          "speedup_quiet_ci95": [
+            46.0586,
+            46.31
+          ],
+          "quiet_overhead_pct_median": 0.08,
+          "quiet_overhead_pct_ci95": [
+            -0.0951,
+            0.2599
+          ]
+        }
+      }
+    }
+  }
+}
