@@ -243,32 +243,41 @@ def build_head_layer_covering_shifts(
     num_layers: int,
     num_heads: int,
     local_blocks: int = 2,
+    start_cover_layer: int = 0,
 ) -> tuple[tuple[tuple[int, ...], ...], ...]:
     """Build per-layer, per-head complementary Block-XOR-Cayley shift schedules `[num_layers][num_heads][k]`.
 
-    **Exact 1-Hop Causal Universality Theorem:**
-    For any causal block pair `(bq, bk)` with `0 <= bk < max(0, bq - local_blocks + 1)`, the unique
-    XOR shift `s = bq ^ bk` satisfies `local_blocks <= s <= num_blocks - 1` (for power-of-2 `local_blocks`).
-    Therefore, whenever `num_layers * num_heads * max_shifts >= num_blocks - local_blocks`, partitioning
-    the bit-reversed multi-scale permutation of `[local_blocks .. num_blocks - 1]` across `(layer, head)`
-    guarantees **100.00% direct 1-hop causal coverage** of EVERY block in the entire sequence with:
+    **Exact 1-Hop Causal Universality Theorem (Arbitrary `num_blocks >= 2`):**
+    Let `m = ceil(log2(num_blocks))` and `M = 2^m >= num_blocks`. For any causal block pair `(bq, bk)`
+    with `0 <= bk < max(0, bq - local_blocks + 1)` (power-of-2 `local_blocks`), the unique XOR shift
+    `s = bq ^ bk` satisfies `local_blocks <= s <= M - 1` (even when `num_blocks` is NOT a power of two,
+    and out-of-range `bk >= loc_start` evaluations are skipped in the Triton kernel).
+    Therefore, whenever `(num_layers - start_cover_layer) * num_heads * max_shifts >= M - local_blocks`,
+    partitioning the bit-reversed multi-scale permutation of `[local_blocks .. M - 1]` across
+    `[start_cover_layer .. num_layers - 1] x [0 .. num_heads - 1]` guarantees **100.00% direct 1-hop
+    causal coverage** of EVERY block in the entire sequence with:
       - **ZERO dense global layers** (`100%` pure sparse!)
       - **ZERO extra FLOPs** (each head still attends to at most `local_blocks + max_shifts` blocks!)
       - **0 MB index tables / 0 MB CSC transpose tables / 0 atomics** (`SHIFTS` is `[H_q, k]` ints!)
 
-    When `num_layers * num_heads * max_shifts < num_blocks - local_blocks`, falls back cleanly to
-    multi-scale bit-reversed / FWHT-complementary spread maximizing 2-hop causal reachability.
+    Setting `start_cover_layer >= 1` (Post-Binding HLC) ensures that NO shift is stranded exclusively in
+    Layer 0 before local key-value / phrase binding completes; layers `< start_cover_layer` receive
+    multi-scale redundant shifts drawn from the same deterministic bit-reversed pool.
     """
     if num_blocks <= 1 or max_shifts <= 0 or num_layers <= 0 or num_heads <= 0:
         return tuple(tuple(() for _ in range(max(0, num_heads))) for _ in range(max(0, num_layers)))
 
     n_bits = max(1, int(math.ceil(math.log2(num_blocks))))
-    total_heads = num_layers * num_heads
-    total_slots = total_heads * max_shifts
-    pool_size = max(0, num_blocks - local_blocks)
+    pow2_limit = 1 << n_bits
+    start_l = max(0, min(start_cover_layer, num_layers - 1))
+    cover_layers = num_layers - start_l
+    cover_heads = cover_layers * num_heads
+    cover_slots = cover_heads * max_shifts
 
-    # Bit-reversed (Van der Corput) deterministic permutation of [local_blocks .. num_blocks - 1]
-    # Ensures every single head gets balanced short-, medium-, and long-range bit planes!
+    # Bit-reversed (Van der Corput) deterministic permutation over [local_blocks .. 2^n_bits - 1].
+    # Using `2^n_bits - 1` (instead of `num_blocks - 1`) guarantees Exact 1-Hop Causal Universality
+    # even for NON-power-of-2 `num_blocks` (since `0 <= bk < bq < nb <= 2^m => bq ^ bk <= 2^m - 1`,
+    # and the Triton kernel cleanly skips out-of-range `bk >= loc_start`).
     def _bit_rev(x: int, bits: int) -> int:
         r = 0
         for _ in range(bits):
@@ -277,21 +286,22 @@ def build_head_layer_covering_shifts(
         return r
 
     ordered_all = [
-        v for v in (_bit_rev(i, n_bits) for i in range(1 << n_bits))
-        if local_blocks <= v < num_blocks
+        v for v in (_bit_rev(i, n_bits) for i in range(pow2_limit))
+        if local_blocks <= v < pow2_limit
     ]
     if not ordered_all:
-        ordered_all = list(range(1, num_blocks))
+        ordered_all = list(range(1, pow2_limit))
 
-    # Interleave across (layer, head) in strided order so consecutive heads & layers cover disjoint spans!
+    # Interleave across covering `(layer, head)` in strided order so consecutive heads & layers cover disjoint spans!
+    total_heads = num_layers * num_heads
     per_slot: list[list[int]] = [[] for _ in range(total_heads)]
-    if total_slots >= len(ordered_all):
-        # Guaranteed 100% exact 1-hop covering of EVERY shift in [local_blocks .. num_blocks - 1]!
-        # Fill pass 1: every shift placed at least once; fill remaining slots by cycling deterministically!
+    cover_head_offset = start_l * num_heads
+    if cover_slots >= len(ordered_all):
+        # Guaranteed 100% exact 1-hop covering of EVERY shift in [local_blocks .. 2^n_bits - 1] in layers [start_l..L-1]!
         idx = 0
-        for slot_i in range(max_shifts):
-            for th in range(total_heads):
-                # Avoid duplicates within the same head
+        for _ in range(max_shifts):
+            for ch in range(cover_heads):
+                th = cover_head_offset + ch
                 cand = ordered_all[idx % len(ordered_all)]
                 tries = 0
                 while cand in per_slot[th] and tries < len(ordered_all):
@@ -302,29 +312,46 @@ def build_head_layer_covering_shifts(
                     per_slot[th].append(cand)
                 idx += 1
     else:
-        # Ultra-long regime (total_slots < nb): prioritize powers-of-two + rank-1 + bit-reversed disjoint spread!
+        # Ultra-long regime (cover_slots < 2^n_bits): prioritize powers-of-two + bit-reversed disjoint spread!
         pow2 = [1 << b for b in range(n_bits) if local_blocks <= (1 << b) < num_blocks]
-        # Strided sample of `total_slots` distinct shifts from bit-reversed order + power-of-two skeleton
         chosen_pool: list[int] = []
         seen = set()
         for p in pow2:
             chosen_pool.append(p)
             seen.add(p)
-        step = max(1, len(ordered_all) // max(1, total_slots - len(chosen_pool)))
+        step = max(1, len(ordered_all) // max(1, cover_slots - len(chosen_pool)))
         for s in ordered_all[::step]:
             if s not in seen:
                 chosen_pool.append(s)
                 seen.add(s)
-                if len(chosen_pool) >= total_slots:
+                if len(chosen_pool) >= cover_slots:
                     break
         for s in ordered_all:
-            if len(chosen_pool) >= total_slots:
+            if len(chosen_pool) >= cover_slots:
                 break
             if s not in seen:
                 chosen_pool.append(s)
                 seen.add(s)
-        for j, s in enumerate(chosen_pool[:total_slots]):
-            per_slot[j % total_heads].append(s)
+        for j, s in enumerate(chosen_pool[:cover_slots]):
+            per_slot[cover_head_offset + (j % cover_heads)].append(s)
+
+    # Populate early pre-binding layers [0 .. start_l - 1] with multi-scale power-of-2 + strided shifts
+    if start_l > 0:
+        early_heads = start_l * num_heads
+        pow2 = [1 << b for b in range(n_bits) if local_blocks <= (1 << b) < pow2_limit]
+        early_pool = pow2 + [s for s in ordered_all if s not in set(pow2)]
+        idx = 0
+        for _ in range(max_shifts):
+            for eh in range(early_heads):
+                cand = early_pool[idx % len(early_pool)]
+                tries = 0
+                while cand in per_slot[eh] and tries < len(early_pool):
+                    idx += 1
+                    cand = early_pool[idx % len(early_pool)]
+                    tries += 1
+                if cand not in per_slot[eh]:
+                    per_slot[eh].append(cand)
+                idx += 1
 
     # Reshape into [num_layers][num_heads] sorted tuples
     out: list[tuple[tuple[int, ...], ...]] = []

@@ -7,6 +7,7 @@ from axyndra_c_flash import (
     audit_deployed_shift_graph,
     block_xor_cayley_attention,
     build_block_cayley_shifts,
+    build_head_layer_covering_shifts,
     build_layer_complementary_shifts,
     reference_block_xor_cayley_attention,
     verify_fwht_spectral_gap,
@@ -39,6 +40,22 @@ def test_full_multiset_and_deployed_graph_audit() -> None:
             f"(4L={a_cp['reachability_pct'][4]:6.2f}%, 8L={a_cp['reachability_pct'][8]:6.2f}%)"
         )
 
+    # 3) Exact 1-Hop Causal Universality verification for BOTH power-of-2 AND non-power-of-2 block counts + Post-Binding HLC
+    for nb, L, H, k_sh, sl in [
+        (32, 8, 4, 1, 0),
+        (33, 8, 4, 2, 0),
+        (50, 8, 4, 2, 0),
+        (100, 8, 8, 2, 0),
+        (2048, 16, 16, 14, 1),
+        (3000, 24, 16, 14, 1),
+        (4096, 24, 16, 14, 2),
+    ]:
+        hlc = build_head_layer_covering_shifts(nb, k_sh, num_layers=L, num_heads=H, local_blocks=2, start_cover_layer=sl)
+        req = {bq ^ bk for bq in range(nb) for bk in range(max(0, bq - 1))}
+        cov = {s for l in range(sl, L) for h in range(H) for s in hlc[l][h]}
+        assert not (req - cov), f"Missing HLC shifts for nb={nb}, start_l={sl}: {len(req - cov)}"
+        print(f"  [HLC-UNIVERSAL nb={nb:4d} {L:2d}Lx{H:2d}Hx{k_sh:2d} start_l={sl}] req={len(req):4d} covered={len(req):4d} (100.00%)")
+
 
 def test_autograd_parity() -> None:
     assert torch.cuda.is_available(), "CUDA GPU required"
@@ -55,6 +72,7 @@ def test_autograd_parity() -> None:
         ("GQA D=128 N=4096 k=14 BF16",        1, 4, 2, 4096, 128, torch.bfloat16, 14, None, None, False),
         ("GQA D=128 N=4096 k=14 LayerComp L3",1, 4, 2, 4096, 128, torch.bfloat16, 14,    3,    8, False),
         ("GQA D=128 N=4096 k=14 HLC PerHead", 1, 8, 2, 4096, 128, torch.bfloat16, 14,    3,    8, True),
+        ("GQA D=128 N=1056 nb=33 HLC non-pow2",1, 8, 2, 1056, 128, torch.bfloat16,  6,    3,    8, True),
     ]
     for label, B, Hq, Hkv, N, D, dt, mx, l_idx, n_l, ph in configs:
         torch.manual_seed(42)

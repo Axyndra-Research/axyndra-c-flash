@@ -36,21 +36,28 @@ def _resolve_shifts(
     layer_idx: int | None,
     num_layers: int | None,
     per_head: bool = False,
+    start_cover_layer: int = 0,
 ) -> tuple:
     """Resolve either 1D shared `(s0, ...)` or 2D per-head `((s00, ...), ...)` shift schedule."""
+    pow2_limit = 1 << max(1, int(math.ceil(math.log2(max(2, num_blocks)))))
     if shifts is not None:
         if len(shifts) > 0 and isinstance(shifts[0], (tuple, list)):
             # 2D per-head shifts: [H_q][k] (must have uniform length k)
-            rows = tuple(tuple(int(s) for s in row if 0 < int(s) < num_blocks) for row in shifts)
+            rows = tuple(tuple(int(s) for s in row if 0 < int(s) < pow2_limit) for row in shifts)
             assert len(rows) == num_heads, f"Per-head shifts must have length H_q={num_heads}, got {len(rows)}"
             k_min = min(len(r) for r in rows)
             return tuple(r[:k_min] for r in rows)
-        return tuple(int(s) for s in shifts if 0 < int(s) < num_blocks)
+        return tuple(int(s) for s in shifts if 0 < int(s) < pow2_limit)
     if max_shifts <= 0:
         return ()
     if per_head and layer_idx is not None and num_layers is not None:
         sched = build_head_layer_covering_shifts(
-            num_blocks, max_shifts, num_layers=num_layers, num_heads=num_heads, local_blocks=local_blocks
+            num_blocks,
+            max_shifts,
+            num_layers=num_layers,
+            num_heads=num_heads,
+            local_blocks=local_blocks,
+            start_cover_layer=start_cover_layer,
         )
         return sched[layer_idx % len(sched)]
     if layer_idx is not None and num_layers is not None and num_layers > 1:
@@ -467,6 +474,7 @@ def block_xor_cayley_attention(
     layer_idx: int | None = None,
     num_layers: int | None = None,
     per_head: bool = False,
+    start_cover_layer: int = 0,
 ) -> torch.Tensor:
     """Drop-in Zero-Table Tensor-Core Block-XOR-Cayley FlashAttention (`[B, H, N, D]`).
 
@@ -483,7 +491,10 @@ def block_xor_cayley_attention(
             if v.dtype != amp_dt:
                 v = v.to(amp_dt)
     nb = (q.shape[2] + block_size - 1) // block_size
-    resolved = _resolve_shifts(nb, max_xor_blocks, local_blocks, q.shape[1], shifts, layer_idx, num_layers, per_head=per_head)
+    resolved = _resolve_shifts(
+        nb, max_xor_blocks, local_blocks, q.shape[1], shifts, layer_idx, num_layers,
+        per_head=per_head, start_cover_layer=start_cover_layer,
+    )
     return BlockXORCayleyFlashAttn.apply(q, k, v, block_size, local_blocks, max_xor_blocks, sm_scale, resolved)
 
 
@@ -499,6 +510,7 @@ def reference_block_xor_cayley_attention(
     layer_idx: int | None = None,
     num_layers: int | None = None,
     per_head: bool = False,
+    start_cover_layer: int = 0,
 ) -> torch.Tensor:
     """Exact PyTorch reference implementation for unit testing and parity verification (supports GQA, per-head & arbitrary N)."""
     B, H_q, N, D = q.shape
@@ -510,7 +522,10 @@ def reference_block_xor_cayley_attention(
     else:
         k_exp, v_exp = k, v
     nb = (N + block_size - 1) // block_size
-    resolved = _resolve_shifts(nb, max_xor_blocks, local_blocks, H_q, shifts, layer_idx, num_layers, per_head=per_head)
+    resolved = _resolve_shifts(
+        nb, max_xor_blocks, local_blocks, H_q, shifts, layer_idx, num_layers,
+        per_head=per_head, start_cover_layer=start_cover_layer,
+    )
     is_per_head = len(resolved) > 0 and isinstance(resolved[0], tuple)
     scale = (1.0 / math.sqrt(D)) if sm_scale is None else float(sm_scale)
     scores = torch.matmul(q.float(), k_exp.float().transpose(-2, -1)) * scale
@@ -566,6 +581,7 @@ class BlockXORCayleyAttention(nn.Module):
         layer_idx: int | None = None,
         num_layers: int | None = None,
         per_head: bool = False,
+        start_cover_layer: int = 0,
         shifts: tuple | list | None = None,
     ):
         super().__init__()
@@ -575,6 +591,7 @@ class BlockXORCayleyAttention(nn.Module):
         self.layer_idx = layer_idx
         self.num_layers = num_layers
         self.per_head = per_head
+        self.start_cover_layer = start_cover_layer
         self.shifts = shifts
 
     def forward(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
@@ -587,4 +604,5 @@ class BlockXORCayleyAttention(nn.Module):
             layer_idx=self.layer_idx,
             num_layers=self.num_layers,
             per_head=self.per_head,
+            start_cover_layer=self.start_cover_layer,
         )
