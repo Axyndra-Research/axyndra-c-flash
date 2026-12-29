@@ -33,8 +33,7 @@ from axyndra_c_flash import (
 from benchmarks.bench_mqar_difficulty_matrix import MuonHybrid
 
 
-def _is_unseen(k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
-    return (((k * 2654435761) ^ (v * 2246822519)) & 0xFFFFFFFF) % 10 == 0
+from axyndra_c_flash.mqar_partition import sample_balanced_vals
 
 
 def sample_seq(
@@ -47,16 +46,9 @@ def sample_seq(
     else:
         x = torch.zeros((B, N), dtype=torch.long)
     y = torch.full((B, N), -100, dtype=torch.long)
-    want = (split == "unseen")
     for b in range(B):
         keys = torch.randperm(nk, generator=gen)[:P] + 1
-        vals_1b = torch.randint(1, nv + 1, (P,), generator=gen)
-        for _ in range(128):
-            bad = _is_unseen(keys, vals_1b) != want
-            if not bad.any():
-                break
-            vals_1b[bad] = torch.randint(1, nv + 1, (int(bad.sum()),), generator=gen)
-        assert bool((_is_unseen(keys, vals_1b) == want).all().item()), "Unseen holdout partition leak!"
+        vals_1b = sample_balanced_vals(keys, nk, nv, split, gen)
         vals = (vals_1b - 1) + voff
         if not scatter:
             pos = torch.arange(0, 2 * P, 2)

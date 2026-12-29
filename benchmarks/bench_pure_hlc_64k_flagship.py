@@ -33,32 +33,11 @@ from torch.utils.checkpoint import checkpoint
 from axyndra_c_flash import block_xor_cayley_attention
 from benchmarks.bench_mqar_difficulty_matrix import MuonHybrid
 
-_POOL_CACHE: dict[tuple[int, int, str], list[torch.Tensor]] = {}
-
-
-def _is_unseen(k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
-    return (((k * 2654435761) ^ (v * 2246822519)) & 0xFFFFFFFF) % 10 == 0
+from axyndra_c_flash.mqar_partition import sample_balanced_vals
 
 
 def _sample_exact_vals(keys: torch.Tensor, n_keys: int, n_vals: int, split: str, gen: torch.Generator) -> torch.Tensor:
-    ck = (n_keys, n_vals, split)
-    pools = _POOL_CACHE.get(ck)
-    if pools is None:
-        want = (split == "unseen")
-        all_v = torch.arange(1, n_vals + 1, dtype=torch.long)
-        pools = [torch.empty(0, dtype=torch.long)]
-        for k_id in range(1, n_keys + 1):
-            valid = all_v[_is_unseen(torch.full_like(all_v, k_id), all_v) == want]
-            assert valid.numel() > 0
-            pools.append(valid)
-        _POOL_CACHE[ck] = pools
-    vals = torch.empty_like(keys)
-    r = torch.randint(0, 1 << 30, keys.shape, generator=gen, dtype=torch.long)
-    for i, k_id in enumerate(keys.tolist()):
-        p = pools[k_id]
-        vals[i] = p[int(r[i].item()) % p.numel()]
-    assert bool((_is_unseen(keys, vals) == (split == "unseen")).all().item()), "Unseen holdout leak!"
-    return vals
+    return sample_balanced_vals(keys, n_keys, n_vals, split if split in ("train", "unseen") else "all", gen)
 
 
 def sample_long_mqar(

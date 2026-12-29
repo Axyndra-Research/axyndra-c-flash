@@ -12,6 +12,22 @@ from axyndra_c_flash import (
     reference_block_xor_cayley_attention,
     verify_fwht_spectral_gap,
 )
+from axyndra_c_flash.mqar_partition import get_balanced_kv_partition, sample_balanced_vals
+
+
+def test_mqar_partition_zero_overlap_and_zero_parity_bias() -> None:
+    for V in (128, 256, 512, 1024, 2048):
+        tr_p, un_p, um = get_balanced_kv_partition(V, V)
+        g = torch.Generator().manual_seed(12345 + V)
+        ks = torch.randint(1, V + 1, (4096,), generator=g)
+        vt = sample_balanced_vals(ks, V, V, "train", g)
+        vu = sample_balanced_vals(ks, V, V, "unseen", g)
+        assert not bool(um[ks, vt].any().item()), "Train sample leaked into unseen!"
+        assert bool(um[ks, vu].all().item()), "Unseen sample leaked into train!"
+        par_t = float(((ks & 1) == (vt & 1)).float().mean().item())
+        par_u = float(((ks & 1) == (vu & 1)).float().mean().item())
+        assert abs(par_t - 0.5) < 0.03 and abs(par_u - 0.5) < 0.03, f"Parity skew for V={V}: {par_t}, {par_u}"
+        print(f"  [PASS MQAR-PARTITION V={V:4d}] overlap=0.000% | same_parity(train)={par_t:.3f} | same_parity(unseen)={par_u:.3f}")
 
 
 def test_full_multiset_and_deployed_graph_audit() -> None:
@@ -187,6 +203,7 @@ def test_autograd_parity() -> None:
 
 if __name__ == "__main__":
     print("=== Axyndra-C-Flash Unit Test Suite (v0.2) ===")
+    test_mqar_partition_zero_overlap_and_zero_parity_bias()
     test_full_multiset_and_deployed_graph_audit()
     test_autograd_parity()
     print("ALL_AXYNDRA_C_FLASH_TESTS_PASSED")

@@ -343,37 +343,12 @@ class SequentialMQARNet(nn.Module):
         return self.head(self.ln(h))
 
 
-_POOL_CACHE: dict[tuple[int, int, str], list[torch.Tensor]] = {}
-
-
-def _is_unseen_pair(k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
-    """Zero-shortcut pseudorandom 10% holdout mask over (key, val) pairs (0.000% train/test overlap, 0% parity bias)."""
-    h = ((k * 2654435761) ^ (v * 2246822519)) & 0xFFFFFFFF
-    return (h % 10) == 0
+from axyndra_c_flash.mqar_partition import sample_balanced_vals
 
 
 def _sample_exact_vals(keys: torch.Tensor, n_keys: int, n_vals: int, split: str, gen: torch.Generator) -> torch.Tensor:
-    """Exact 0.000%-leakage sampling from precomputed per-key train/unseen pools (with runtime assertion)."""
-    if split not in ("train", "unseen"):
-        return torch.randint(1, n_vals + 1, keys.shape, generator=gen, dtype=torch.long)
-    ck = (n_keys, n_vals, split)
-    pools = _POOL_CACHE.get(ck)
-    if pools is None:
-        want = (split == "unseen")
-        all_v = torch.arange(1, n_vals + 1, dtype=torch.long)
-        pools = [torch.empty(0, dtype=torch.long)]
-        for k_id in range(1, n_keys + 1):
-            valid = all_v[_is_unseen_pair(torch.full_like(all_v, k_id), all_v) == want]
-            assert valid.numel() > 0, f"Empty {split} pool for key={k_id}"
-            pools.append(valid)
-        _POOL_CACHE[ck] = pools
-    vals = torch.empty_like(keys)
-    r = torch.randint(0, 1 << 30, keys.shape, generator=gen, dtype=torch.long)
-    for i, k_id in enumerate(keys.tolist()):
-        p = pools[k_id]
-        vals[i] = p[int(r[i].item()) % p.numel()]
-    assert bool((_is_unseen_pair(keys, vals) == (split == "unseen")).all().item()), f"Partition leak in {split}!"
-    return vals
+    """Exact 0.000%-leakage, parity-balanced (50/50) sampling from seeded per-key pools (`train`/`unseen`/`all`)."""
+    return sample_balanced_vals(keys, n_keys, n_vals, split if split in ("train", "unseen") else "all", gen)
 
 
 def sample_prebound(B, N, n_pairs, n_keys, n_vals, gen, dev, split: str = "train"):
