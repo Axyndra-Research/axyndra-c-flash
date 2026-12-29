@@ -343,14 +343,37 @@ class SequentialMQARNet(nn.Module):
         return self.head(self.ln(h))
 
 
+_POOL_CACHE: dict[tuple[int, int, str], list[torch.Tensor]] = {}
+
+
 def _is_unseen_pair(k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
-    """Zero-shortcut pseudorandom 10% holdout mask over (key, val) pairs.
-    Unlike `(k + v) % 2` parity splits (which create a learnable 1-bit cheat that drives opposite-parity
-    eval logits to -inf -> 0.00%!), every key still pairs with 90% of all values uniformly during training,
-    while the held-out 10% test pairs have 0.00% train/test overlap!
-    """
+    """Zero-shortcut pseudorandom 10% holdout mask over (key, val) pairs (0.000% train/test overlap, 0% parity bias)."""
     h = ((k * 2654435761) ^ (v * 2246822519)) & 0xFFFFFFFF
     return (h % 10) == 0
+
+
+def _sample_exact_vals(keys: torch.Tensor, n_keys: int, n_vals: int, split: str, gen: torch.Generator) -> torch.Tensor:
+    """Exact 0.000%-leakage sampling from precomputed per-key train/unseen pools (with runtime assertion)."""
+    if split not in ("train", "unseen"):
+        return torch.randint(1, n_vals + 1, keys.shape, generator=gen, dtype=torch.long)
+    ck = (n_keys, n_vals, split)
+    pools = _POOL_CACHE.get(ck)
+    if pools is None:
+        want = (split == "unseen")
+        all_v = torch.arange(1, n_vals + 1, dtype=torch.long)
+        pools = [torch.empty(0, dtype=torch.long)]
+        for k_id in range(1, n_keys + 1):
+            valid = all_v[_is_unseen_pair(torch.full_like(all_v, k_id), all_v) == want]
+            assert valid.numel() > 0, f"Empty {split} pool for key={k_id}"
+            pools.append(valid)
+        _POOL_CACHE[ck] = pools
+    vals = torch.empty_like(keys)
+    r = torch.randint(0, 1 << 30, keys.shape, generator=gen, dtype=torch.long)
+    for i, k_id in enumerate(keys.tolist()):
+        p = pools[k_id]
+        vals[i] = p[int(r[i].item()) % p.numel()]
+    assert bool((_is_unseen_pair(keys, vals) == (split == "unseen")).all().item()), f"Partition leak in {split}!"
+    return vals
 
 
 def sample_prebound(B, N, n_pairs, n_keys, n_vals, gen, dev, split: str = "train"):
@@ -362,14 +385,7 @@ def sample_prebound(B, N, n_pairs, n_keys, n_vals, gen, dev, split: str = "train
     for b in range(B):
         pos = torch.randperm(q_start, generator=gen)[:n_pairs]
         keys = torch.randperm(n_keys, generator=gen)[:n_pairs] + 1
-        vals = torch.randint(1, n_vals + 1, (n_pairs,), generator=gen)
-        if split in ("train", "unseen"):
-            want_unseen = (split == "unseen")
-            for _ in range(32):
-                bad = _is_unseen_pair(keys, vals) != want_unseen
-                if not bad.any():
-                    break
-                vals[bad] = torch.randint(1, n_vals + 1, (int(bad.sum()),), generator=gen)
+        vals = _sample_exact_vals(keys, n_keys, n_vals, split, gen)
         ki[b, pos] = keys; vi[b, pos] = vals; ri[b, pos] = 1
         qo = torch.randperm(n_pairs, generator=gen)
         qpos = torch.arange(q_start, N)
@@ -394,15 +410,8 @@ def sample_sequential(B, N, n_pairs, n_keys, n_vals, n_dist, gen, dev, split: st
         jitter = torch.randint(0, 2, (n_pairs,), generator=gen)  # arbitrary even AND odd start positions!
         pos = slots * 3 + jitter
         keys = torch.randperm(n_keys, generator=gen)[:n_pairs] + 1
-        vals_raw = torch.randint(0, n_vals, (n_pairs,), generator=gen)
-        if split in ("train", "unseen"):
-            want_unseen = (split == "unseen")
-            for _ in range(32):
-                bad = _is_unseen_pair(keys, vals_raw + 1) != want_unseen
-                if not bad.any():
-                    break
-                vals_raw[bad] = torch.randint(0, n_vals, (int(bad.sum()),), generator=gen)
-        vals = vals_raw + v_off
+        vals_1based = _sample_exact_vals(keys, n_keys, n_vals, split, gen)
+        vals = (vals_1based - 1) + v_off
         x[b, pos] = keys
         x[b, pos + 1] = vals
         qo = torch.randperm(n_pairs, generator=gen)

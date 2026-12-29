@@ -198,17 +198,44 @@ class MQARMatrixNet(nn.Module):
         return self.head(self.norm(h))
 
 
+_POOL_CACHE: dict[tuple[int, int, str], list[torch.Tensor]] = {}
+
+
 def _is_unseen_pair(k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
     """Zero-shortcut pseudorandom 10% holdout mask over (key, val) pairs (0% train/test overlap, 0% parity bias)."""
     h = ((k * 2654435761) ^ (v * 2246822519)) & 0xFFFFFFFF
     return (h % 10) == 0
 
 
+def _sample_exact_vals(keys: torch.Tensor, n_keys: int, n_vals: int, split: str, gen: torch.Generator) -> torch.Tensor:
+    """Exact 0.000%-leakage sampling from precomputed per-key train/unseen pools (replaces 32-retry rejection)."""
+    if split not in ("train", "unseen"):
+        return torch.randint(1, n_vals + 1, keys.shape, generator=gen, dtype=torch.long)
+    ck = (n_keys, n_vals, split)
+    pools = _POOL_CACHE.get(ck)
+    if pools is None:
+        want = (split == "unseen")
+        all_v = torch.arange(1, n_vals + 1, dtype=torch.long)
+        pools = [torch.empty(0, dtype=torch.long)]
+        for k_id in range(1, n_keys + 1):
+            valid = all_v[_is_unseen_pair(torch.full_like(all_v, k_id), all_v) == want]
+            assert valid.numel() > 0, f"Empty {split} pool for key={k_id}"
+            pools.append(valid)
+        _POOL_CACHE[ck] = pools
+    vals = torch.empty_like(keys)
+    r = torch.randint(0, 1 << 30, keys.shape, generator=gen, dtype=torch.long)
+    for i, k_id in enumerate(keys.tolist()):
+        p = pools[k_id]
+        vals[i] = p[int(r[i].item()) % p.numel()]
+    assert bool((_is_unseen_pair(keys, vals) == (split == "unseen")).all().item()), f"Partition leak in {split}!"
+    return vals
+
+
 def sample_1hop_distractor(
     B: int, N: int, n_pairs: int, n_keys: int, n_vals: int, n_dist: int,
     gen: torch.Generator, dev: torch.device, split: str = "train",
 ):
-    """Hard randomized MQAR with active distractor tokens (no zero padding!) and zero-shortcut 10% unseen (k,v) holdout!"""
+    """Hard randomized MQAR with active distractor tokens (no zero padding!) and exact 0.000%-overlap 10% unseen holdout!"""
     # Active random distractor tokens fill every non-KV slot (IDs > n_keys / n_vals!)
     ki = torch.randint(n_keys + 1, n_keys + n_dist + 1, (B, N), generator=gen, dtype=torch.long)
     vi = torch.randint(n_vals + 1, n_vals + n_dist + 1, (B, N), generator=gen, dtype=torch.long)
@@ -218,14 +245,7 @@ def sample_1hop_distractor(
     for b in range(B):
         pos = torch.randperm(q_start, generator=gen)[:n_pairs]
         keys = torch.randperm(n_keys, generator=gen)[:n_pairs] + 1
-        vals = torch.randint(1, n_vals + 1, (n_pairs,), generator=gen)
-        if split in ("train", "unseen"):
-            want_unseen = (split == "unseen")
-            for _ in range(32):
-                bad = _is_unseen_pair(keys, vals) != want_unseen
-                if not bad.any():
-                    break
-                vals[bad] = torch.randint(1, n_vals + 1, (int(bad.sum()),), generator=gen)
+        vals = _sample_exact_vals(keys, n_keys, n_vals, split, gen)
         ki[b, pos] = keys
         vi[b, pos] = vals
         ri[b, pos] = 1
@@ -242,7 +262,7 @@ def sample_2hop_distractor(
     B: int, N: int, n_chains: int, n_keys: int, n_vals: int, n_dist: int,
     gen: torch.Generator, dev: torch.device, split: str = "train",
 ):
-    """Hard 2-hop transitive reasoning across N tokens with random distractors & zero-shortcut 10% unseen holdout."""
+    """Hard 2-hop transitive reasoning across N tokens with random distractors & exact 0.000%-overlap 10% unseen holdout."""
     ki = torch.randint(n_keys + 1, n_keys + n_dist + 1, (B, N), generator=gen, dtype=torch.long)
     vi = torch.randint(n_vals + 1, n_vals + n_dist + 1, (B, N), generator=gen, dtype=torch.long)
     ri = torch.zeros((B, N), dtype=torch.long)
@@ -253,14 +273,7 @@ def sample_2hop_distractor(
         pos = torch.randperm(q_start, generator=gen)[: 2 * n_chains]
         a_ids = torch.randperm(half_k, generator=gen)[:n_chains] + 1
         b_ids = torch.randperm(half_k, generator=gen)[:n_chains] + 1 + half_k
-        c_ids = torch.randint(1, n_vals + 1, (n_chains,), generator=gen)
-        if split in ("train", "unseen"):
-            want_unseen = (split == "unseen")
-            for _ in range(32):
-                bad = _is_unseen_pair(a_ids, c_ids) != want_unseen
-                if not bad.any():
-                    break
-                c_ids[bad] = torch.randint(1, n_vals + 1, (int(bad.sum()),), generator=gen)
+        c_ids = _sample_exact_vals(a_ids, half_k, n_vals, split, gen)
         ki[b, pos[:n_chains]] = a_ids; vi[b, pos[:n_chains]] = b_ids; ri[b, pos[:n_chains]] = 1
         ki[b, pos[n_chains:]] = b_ids; vi[b, pos[n_chains:]] = c_ids; ri[b, pos[n_chains:]] = 3
         qo = torch.randperm(n_chains, generator=gen)
