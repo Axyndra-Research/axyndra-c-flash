@@ -1,0 +1,138 @@
+﻿{
+  "gpu": "NVIDIA GeForce RTX 3090",
+  "pytorch": "2.13.0a0+9186a08b2c.nv26.07",
+  "quiet_overhead": {
+    "MHA_D64_H16": [
+      {
+        "N": 16384,
+        "k": 14,
+        "flash2_ms": 58.289,
+        "hlc_ms": 4.261,
+        "quiet_hlc_ms": 4.271,
+        "quiet_beta_hlc_ms": 4.638,
+        "speedup_quiet_vs_flash2": 13.65,
+        "quiet_vs_hlc_pct": 0.23,
+        "quiet_beta_vs_hlc_pct": 8.85
+      },
+      {
+        "N": 32768,
+        "k": 14,
+        "flash2_ms": 229.442,
+        "hlc_ms": 9.135,
+        "quiet_hlc_ms": 9.496,
+        "quiet_beta_hlc_ms": 9.668,
+        "speedup_quiet_vs_flash2": 24.16,
+        "quiet_vs_hlc_pct": 3.96,
+        "quiet_beta_vs_hlc_pct": 5.84
+      },
+      {
+        "N": 65536,
+        "k": 14,
+        "flash2_ms": 948.064,
+        "hlc_ms": 18.756,
+        "quiet_hlc_ms": 18.801,
+        "quiet_beta_hlc_ms": 19.093,
+        "speedup_quiet_vs_flash2": 50.43,
+        "quiet_vs_hlc_pct": 0.24,
+        "quiet_beta_vs_hlc_pct": 1.79
+      }
+    ],
+    "GQA_D128_Hq16_Hkv4": [
+      {
+        "N": 16384,
+        "k": 14,
+        "flash2_ms": 115.867,
+        "hlc_ms": 8.947,
+        "quiet_hlc_ms": 9.146,
+        "quiet_beta_hlc_ms": 9.327,
+        "speedup_quiet_vs_flash2": 12.67,
+        "quiet_vs_hlc_pct": 2.22,
+        "quiet_beta_vs_hlc_pct": 4.25
+      },
+      {
+        "N": 32768,
+        "k": 14,
+        "flash2_ms": 462.535,
+        "hlc_ms": 18.6,
+        "quiet_hlc_ms": 18.665,
+        "quiet_beta_hlc_ms": 18.884,
+        "speedup_quiet_vs_flash2": 24.78,
+        "quiet_vs_hlc_pct": 0.35,
+        "quiet_beta_vs_hlc_pct": 1.53
+      },
+      {
+        "N": 65536,
+        "k": 14,
+        "flash2_ms": 1850.883,
+        "hlc_ms": 36.84,
+        "quiet_hlc_ms": 36.921,
+        "quiet_beta_hlc_ms": 37.356,
+        "speedup_quiet_vs_flash2": 50.13,
+        "quiet_vs_hlc_pct": 0.22,
+        "quiet_beta_vs_hlc_pct": 1.4
+      }
+    ]
+  },
+  "k_sweep_64k": {
+    "MHA_D64_H16": {
+      "flash2_ms": 948.064,
+      "rows": [
+        {
+          "k": 6,
+          "quiet_hlc_ms": 13.474,
+          "speedup_vs_flash2": 70.36
+        },
+        {
+          "k": 8,
+          "quiet_hlc_ms": 14.289,
+          "speedup_vs_flash2": 66.35
+        },
+        {
+          "k": 10,
+          "quiet_hlc_ms": 15.834,
+          "speedup_vs_flash2": 59.87
+        },
+        {
+          "k": 12,
+          "quiet_hlc_ms": 16.946,
+          "speedup_vs_flash2": 55.95
+        },
+        {
+          "k": 14,
+          "quiet_hlc_ms": 18.592,
+          "speedup_vs_flash2": 50.99
+        }
+      ]
+    },
+    "GQA_D128_Hq16_Hkv4": {
+      "flash2_ms": 1850.883,
+      "rows": [
+        {
+          "k": 6,
+          "quiet_hlc_ms": 26.475,
+          "speedup_vs_flash2": 69.91
+        },
+        {
+          "k": 8,
+          "quiet_hlc_ms": 28.125,
+          "speedup_vs_flash2": 65.81
+        },
+        {
+          "k": 10,
+          "quiet_hlc_ms": 31.057,
+          "speedup_vs_flash2": 59.6
+        },
+        {
+          "k": 12,
+          "quiet_hlc_ms": 33.732,
+          "speedup_vs_flash2": 54.87
+        },
+        {
+          "k": 14,
+          "quiet_hlc_ms": 36.676,
+          "speedup_vs_flash2": 50.47
+        }
+      ]
+    }
+  }
+}

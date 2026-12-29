@@ -1,0 +1,141 @@
+﻿{
+  "gpu": "NVIDIA GB10",
+  "pytorch": "2.13.0a0+9186a08b2c.nv26.07",
+  "triton": "3.7.1",
+  "dense_backend": "FLASH_ATTENTION",
+  "part2_prebound_redundancy_1x_4x": {
+    "dense_100": {
+      "acc_mean": 99.96,
+      "acc_std": 0.01,
+      "acc_seeds": [
+        99.98,
+        99.95,
+        99.96,
+        99.98,
+        99.95
+      ],
+      "s99_seeds": [
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "ms_per_step": 154.72
+    },
+    "cflash_static_k4": {
+      "acc_mean": 47.26,
+      "acc_std": 3.93,
+      "acc_seeds": [
+        42.79,
+        51.65,
+        49.73,
+        42.25,
+        49.87
+      ],
+      "s99_seeds": [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "ms_per_step": 163.89
+    },
+    "cflash_layer_comp_k4": {
+      "acc_mean": 99.97,
+      "acc_std": 0.02,
+      "acc_seeds": [
+        99.95,
+        99.99,
+        99.95,
+        99.98,
+        99.96
+      ],
+      "s99_seeds": [
+        350,
+        400,
+        300,
+        250,
+        300
+      ],
+      "ms_per_step": 164.0
+    },
+    "exp_A_hlc_k1_1x": {
+      "acc_mean": 95.09,
+      "acc_std": 5.98,
+      "acc_seeds": [
+        99.78,
+        84.09,
+        99.84,
+        93.4,
+        98.35
+      ],
+      "s99_seeds": [
+        650,
+        null,
+        600,
+        null,
+        null
+      ],
+      "ms_per_step": 163.93
+    },
+    "exp_B_hlc_k2_2x": {
+      "acc_mean": 99.93,
+      "acc_std": 0.02,
+      "acc_seeds": [
+        99.95,
+        99.91,
+        99.89,
+        99.93,
+        99.95
+      ],
+      "s99_seeds": [
+        450,
+        500,
+        450,
+        400,
+        400
+      ],
+      "ms_per_step": 163.96
+    },
+    "exp_C_hlc_k3_3x": {
+      "acc_mean": 99.95,
+      "acc_std": 0.02,
+      "acc_seeds": [
+        99.99,
+        99.93,
+        99.94,
+        99.96,
+        99.93
+      ],
+      "s99_seeds": [
+        350,
+        400,
+        450,
+        400,
+        400
+      ],
+      "ms_per_step": 164.02
+    },
+    "exp_D_hlc_k4_4x": {
+      "acc_mean": 99.97,
+      "acc_std": 0.02,
+      "acc_seeds": [
+        99.98,
+        99.94,
+        99.98,
+        99.96,
+        99.98
+      ],
+      "s99_seeds": [
+        350,
+        400,
+        350,
+        350,
+        400
+      ],
+      "ms_per_step": 164.06
+    }
+  }
+}
