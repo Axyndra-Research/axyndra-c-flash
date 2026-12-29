@@ -1,0 +1,532 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4090",
+  "dense_backend": "CUDNN_ATTENTION",
+  "dense_target_16k": 4.8882,
+  "budget_s": 720.0,
+  "arms": {
+    "hybrid_75_25_hlc_beta_m4": {
+      "steps": 1622,
+      "tokens_m": 26.57,
+      "tok_per_sec": 36896.7,
+      "final_val_16k": 4.3737,
+      "final_ppl_16k": 79.34,
+      "final_tail_16k": 4.3681,
+      "extrap_32k_loss": 4.3779,
+      "extrap_32k_tail": 4.3724,
+      "python_ood_loss": 3.6718,
+      "retrieval_12k": {
+        "nll_first": 4.6141,
+        "nll_repeat_12k": 5.1454,
+        "retrieval_nll_drop": -0.5312,
+        "post_trigger_first": 4.5528,
+        "post_trigger_repeat_12k": 4.9136,
+        "post_trigger_drop": -0.3608
+      },
+      "energy_kj": 5.9,
+      "mean_watts": 8.7,
+      "time_speedup_vs_dense": 2.04,
+      "beta_final": {
+        "mean": -4.3464,
+        "min": -4.8401,
+        "max": -3.2908,
+        "per_layer_mean": [
+          -3.451,
+          -4.086,
+          -4.459,
+          -4.671,
+          -4.582,
+          -4.565,
+          -4.585,
+          -4.361,
+          -4.31,
+          -4.307,
+          -4.367,
+          -4.414
+        ]
+      },
+      "curve": [
+        {
+          "train_sec": 60.1,
+          "tokens_m": 2.23,
+          "val_loss": 6.1826,
+          "tail_loss": 6.2115,
+          "energy_kj": 0.5,
+          "mean_watts": 9.6
+        },
+        {
+          "train_sec": 120.3,
+          "tokens_m": 4.46,
+          "val_loss": 5.6823,
+          "tail_loss": 5.7059,
+          "energy_kj": 1.0,
+          "mean_watts": 9.2
+        },
+        {
+          "train_sec": 180.2,
+          "tokens_m": 6.68,
+          "val_loss": 5.4398,
+          "tail_loss": 5.4551,
+          "energy_kj": 1.5,
+          "mean_watts": 9.0
+        },
+        {
+          "train_sec": 240.1,
+          "tokens_m": 8.9,
+          "val_loss": 5.1954,
+          "tail_loss": 5.1987,
+          "energy_kj": 2.0,
+          "mean_watts": 8.9
+        },
+        {
+          "train_sec": 300.4,
+          "tokens_m": 11.12,
+          "val_loss": 5.0418,
+          "tail_loss": 5.0399,
+          "energy_kj": 2.5,
+          "mean_watts": 8.9
+        },
+        {
+          "train_sec": 360.2,
+          "tokens_m": 13.34,
+          "val_loss": 4.8688,
+          "tail_loss": 4.8678,
+          "energy_kj": 3.0,
+          "mean_watts": 8.8
+        },
+        {
+          "train_sec": 420.1,
+          "tokens_m": 15.53,
+          "val_loss": 4.7261,
+          "tail_loss": 4.7318,
+          "energy_kj": 3.5,
+          "mean_watts": 8.7
+        },
+        {
+          "train_sec": 480.4,
+          "tokens_m": 17.74,
+          "val_loss": 4.6034,
+          "tail_loss": 4.6031,
+          "energy_kj": 3.9,
+          "mean_watts": 8.7
+        },
+        {
+          "train_sec": 540.4,
+          "tokens_m": 19.96,
+          "val_loss": 4.5183,
+          "tail_loss": 4.5168,
+          "energy_kj": 4.4,
+          "mean_watts": 8.7
+        },
+        {
+          "train_sec": 600.1,
+          "tokens_m": 22.15,
+          "val_loss": 4.4533,
+          "tail_loss": 4.4478,
+          "energy_kj": 4.9,
+          "mean_watts": 8.7
+        },
+        {
+          "train_sec": 660.2,
+          "tokens_m": 24.36,
+          "val_loss": 4.4009,
+          "tail_loss": 4.3949,
+          "energy_kj": 5.4,
+          "mean_watts": 8.7
+        },
+        {
+          "train_sec": 720.3,
+          "tokens_m": 26.57,
+          "val_loss": 4.3737,
+          "tail_loss": 4.3681,
+          "energy_kj": 5.9,
+          "mean_watts": 8.7
+        }
+      ]
+    },
+    "hybrid_75_25_hlc_prog": {
+      "steps": 1612,
+      "tokens_m": 26.41,
+      "tok_per_sec": 36663.8,
+      "final_val_16k": 4.3587,
+      "final_ppl_16k": 78.16,
+      "final_tail_16k": 4.3525,
+      "extrap_32k_loss": 4.3621,
+      "extrap_32k_tail": 4.3573,
+      "python_ood_loss": 3.73,
+      "retrieval_12k": {
+        "nll_first": 4.585,
+        "nll_repeat_12k": 5.1285,
+        "retrieval_nll_drop": -0.5435,
+        "post_trigger_first": 4.5157,
+        "post_trigger_repeat_12k": 4.9151,
+        "post_trigger_drop": -0.3994
+      },
+      "energy_kj": 5.9,
+      "mean_watts": 8.7,
+      "time_speedup_vs_dense": 2.08,
+      "beta_final": null,
+      "curve": [
+        {
+          "train_sec": 60.2,
+          "tokens_m": 2.24,
+          "val_loss": 6.1702,
+          "tail_loss": 6.1995,
+          "energy_kj": 0.5,
+          "mean_watts": 8.6
+        },
+        {
+          "train_sec": 120.3,
+          "tokens_m": 4.41,
+          "val_loss": 5.6729,
+          "tail_loss": 5.7009,
+          "energy_kj": 1.0,
+          "mean_watts": 8.6
+        },
+        {
+          "train_sec": 180.2,
+          "tokens_m": 6.55,
+          "val_loss": 5.4447,
+          "tail_loss": 5.4563,
+          "energy_kj": 1.5,
+          "mean_watts": 8.5
+        },
+        {
+          "train_sec": 240.0,
+          "tokens_m": 8.78,
+          "val_loss": 5.1952,
+          "tail_loss": 5.202,
+          "energy_kj": 2.0,
+          "mean_watts": 8.6
+        },
+        {
+          "train_sec": 300.4,
+          "tokens_m": 10.94,
+          "val_loss": 5.0269,
+          "tail_loss": 5.0179,
+          "energy_kj": 2.4,
+          "mean_watts": 8.6
+        },
+        {
+          "train_sec": 360.3,
+          "tokens_m": 13.17,
+          "val_loss": 4.8467,
+          "tail_loss": 4.8458,
+          "energy_kj": 2.9,
+          "mean_watts": 8.6
+        },
+        {
+          "train_sec": 420.2,
+          "tokens_m": 15.37,
+          "val_loss": 4.7082,
+          "tail_loss": 4.7151,
+          "energy_kj": 3.4,
+          "mean_watts": 8.6
+        },
+        {
+          "train_sec": 480.3,
+          "tokens_m": 17.58,
+          "val_loss": 4.584,
+          "tail_loss": 4.5807,
+          "energy_kj": 3.9,
+          "mean_watts": 8.6
+        },
+        {
+          "train_sec": 540.1,
+          "tokens_m": 19.78,
+          "val_loss": 4.5012,
+          "tail_loss": 4.4978,
+          "energy_kj": 4.4,
+          "mean_watts": 8.6
+        },
+        {
+          "train_sec": 600.2,
+          "tokens_m": 21.99,
+          "val_loss": 4.4362,
+          "tail_loss": 4.4298,
+          "energy_kj": 4.9,
+          "mean_watts": 8.6
+        },
+        {
+          "train_sec": 660.2,
+          "tokens_m": 24.2,
+          "val_loss": 4.3839,
+          "tail_loss": 4.3779,
+          "energy_kj": 5.4,
+          "mean_watts": 8.6
+        },
+        {
+          "train_sec": 720.4,
+          "tokens_m": 26.41,
+          "val_loss": 4.3587,
+          "tail_loss": 4.3525,
+          "energy_kj": 5.9,
+          "mean_watts": 8.7
+        }
+      ]
+    },
+    "cflash_hlc_100_beta_m4": {
+      "steps": 1830,
+      "tokens_m": 29.98,
+      "tok_per_sec": 41642.1,
+      "final_val_16k": 4.4809,
+      "final_ppl_16k": 88.31,
+      "final_tail_16k": 4.4806,
+      "extrap_32k_loss": 4.5132,
+      "extrap_32k_tail": 4.5123,
+      "python_ood_loss": 4.3179,
+      "retrieval_12k": {
+        "nll_first": 4.6257,
+        "nll_repeat_12k": 5.0549,
+        "retrieval_nll_drop": -0.4292,
+        "post_trigger_first": 4.5493,
+        "post_trigger_repeat_12k": 4.835,
+        "post_trigger_drop": -0.2857
+      },
+      "energy_kj": 5.8,
+      "mean_watts": 8.5,
+      "time_speedup_vs_dense": 1.98,
+      "beta_final": {
+        "mean": -4.3354,
+        "min": -4.9291,
+        "max": -3.2321,
+        "per_layer_mean": [
+          -3.543,
+          -4.048,
+          -4.333,
+          -4.625,
+          -4.658,
+          -4.56,
+          -4.492,
+          -4.557,
+          -4.639,
+          -4.304,
+          -4.322,
+          -4.361,
+          -4.113,
+          -4.262,
+          -4.284,
+          -4.262
+        ]
+      },
+      "curve": [
+        {
+          "train_sec": 60.2,
+          "tokens_m": 2.51,
+          "val_loss": 6.0833,
+          "tail_loss": 6.1169,
+          "energy_kj": 0.5,
+          "mean_watts": 8.5
+        },
+        {
+          "train_sec": 120.2,
+          "tokens_m": 5.01,
+          "val_loss": 5.5961,
+          "tail_loss": 5.6178,
+          "energy_kj": 1.0,
+          "mean_watts": 8.5
+        },
+        {
+          "train_sec": 180.3,
+          "tokens_m": 7.5,
+          "val_loss": 5.3491,
+          "tail_loss": 5.3621,
+          "energy_kj": 1.4,
+          "mean_watts": 8.5
+        },
+        {
+          "train_sec": 240.1,
+          "tokens_m": 9.99,
+          "val_loss": 5.1458,
+          "tail_loss": 5.146,
+          "energy_kj": 1.9,
+          "mean_watts": 8.5
+        },
+        {
+          "train_sec": 300.1,
+          "tokens_m": 12.5,
+          "val_loss": 5.0009,
+          "tail_loss": 5.0053,
+          "energy_kj": 2.4,
+          "mean_watts": 8.5
+        },
+        {
+          "train_sec": 360.0,
+          "tokens_m": 14.99,
+          "val_loss": 4.8955,
+          "tail_loss": 4.9073,
+          "energy_kj": 2.9,
+          "mean_watts": 8.5
+        },
+        {
+          "train_sec": 420.2,
+          "tokens_m": 17.5,
+          "val_loss": 4.764,
+          "tail_loss": 4.7697,
+          "energy_kj": 3.3,
+          "mean_watts": 8.5
+        },
+        {
+          "train_sec": 480.3,
+          "tokens_m": 20.0,
+          "val_loss": 4.6825,
+          "tail_loss": 4.6907,
+          "energy_kj": 3.8,
+          "mean_watts": 8.5
+        },
+        {
+          "train_sec": 540.2,
+          "tokens_m": 22.5,
+          "val_loss": 4.6009,
+          "tail_loss": 4.6016,
+          "energy_kj": 4.3,
+          "mean_watts": 8.5
+        },
+        {
+          "train_sec": 600.3,
+          "tokens_m": 25.0,
+          "val_loss": 4.5417,
+          "tail_loss": 4.5414,
+          "energy_kj": 4.8,
+          "mean_watts": 8.5
+        },
+        {
+          "train_sec": 660.0,
+          "tokens_m": 27.49,
+          "val_loss": 4.5065,
+          "tail_loss": 4.5085,
+          "energy_kj": 5.3,
+          "mean_watts": 8.5
+        },
+        {
+          "train_sec": 720.0,
+          "tokens_m": 29.98,
+          "val_loss": 4.4809,
+          "tail_loss": 4.4806,
+          "energy_kj": 5.8,
+          "mean_watts": 8.5
+        }
+      ]
+    },
+    "cflash_hlc_100_beta_0": {
+      "steps": 1833,
+      "tokens_m": 30.03,
+      "tok_per_sec": 41707.2,
+      "final_val_16k": 4.5371,
+      "final_ppl_16k": 93.42,
+      "final_tail_16k": 4.5389,
+      "extrap_32k_loss": 4.5699,
+      "extrap_32k_tail": 4.5773,
+      "python_ood_loss": 4.3635,
+      "retrieval_12k": {
+        "nll_first": 4.6814,
+        "nll_repeat_12k": 5.1377,
+        "retrieval_nll_drop": -0.4564,
+        "post_trigger_first": 4.6246,
+        "post_trigger_repeat_12k": 4.9121,
+        "post_trigger_drop": -0.2875
+      },
+      "energy_kj": 5.8,
+      "mean_watts": 8.5,
+      "time_speedup_vs_dense": 1.79,
+      "beta_final": null,
+      "curve": [
+        {
+          "train_sec": 60.1,
+          "tokens_m": 2.51,
+          "val_loss": 6.3299,
+          "tail_loss": 6.3497,
+          "energy_kj": 0.5,
+          "mean_watts": 8.9
+        },
+        {
+          "train_sec": 120.3,
+          "tokens_m": 5.01,
+          "val_loss": 5.7546,
+          "tail_loss": 5.7722,
+          "energy_kj": 1.0,
+          "mean_watts": 8.7
+        },
+        {
+          "train_sec": 180.3,
+          "tokens_m": 7.52,
+          "val_loss": 5.4826,
+          "tail_loss": 5.4971,
+          "energy_kj": 1.5,
+          "mean_watts": 8.7
+        },
+        {
+          "train_sec": 240.2,
+          "tokens_m": 10.03,
+          "val_loss": 5.2556,
+          "tail_loss": 5.2542,
+          "energy_kj": 1.9,
+          "mean_watts": 8.6
+        },
+        {
+          "train_sec": 300.1,
+          "tokens_m": 12.53,
+          "val_loss": 5.1049,
+          "tail_loss": 5.1084,
+          "energy_kj": 2.4,
+          "mean_watts": 8.6
+        },
+        {
+          "train_sec": 360.3,
+          "tokens_m": 15.04,
+          "val_loss": 4.9872,
+          "tail_loss": 5.0057,
+          "energy_kj": 2.9,
+          "mean_watts": 8.6
+        },
+        {
+          "train_sec": 420.3,
+          "tokens_m": 17.55,
+          "val_loss": 4.8467,
+          "tail_loss": 4.8562,
+          "energy_kj": 3.4,
+          "mean_watts": 8.6
+        },
+        {
+          "train_sec": 480.4,
+          "tokens_m": 20.05,
+          "val_loss": 4.7548,
+          "tail_loss": 4.7644,
+          "energy_kj": 3.8,
+          "mean_watts": 8.6
+        },
+        {
+          "train_sec": 540.3,
+          "tokens_m": 22.56,
+          "val_loss": 4.6692,
+          "tail_loss": 4.6748,
+          "energy_kj": 4.3,
+          "mean_watts": 8.5
+        },
+        {
+          "train_sec": 600.3,
+          "tokens_m": 25.07,
+          "val_loss": 4.605,
+          "tail_loss": 4.6066,
+          "energy_kj": 4.9,
+          "mean_watts": 8.7
+        },
+        {
+          "train_sec": 660.1,
+          "tokens_m": 27.56,
+          "val_loss": 4.5659,
+          "tail_loss": 4.5699,
+          "energy_kj": 5.3,
+          "mean_watts": 8.6
+        },
+        {
+          "train_sec": 720.1,
+          "tokens_m": 30.03,
+          "val_loss": 4.5371,
+          "tail_loss": 4.5389,
+          "energy_kj": 5.8,
+          "mean_watts": 8.5
+        }
+      ]
+    }
+  }
+}
