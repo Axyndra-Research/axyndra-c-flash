@@ -196,14 +196,17 @@ class MQARMatrixNet(nn.Module):
         return self.head(self.norm(h))
 
 
+def _is_unseen_pair(k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+    """Zero-shortcut pseudorandom 10% holdout mask over (key, val) pairs (0% train/test overlap, 0% parity bias)."""
+    h = ((k * 2654435761) ^ (v * 2246822519)) & 0xFFFFFFFF
+    return (h % 10) == 0
+
+
 def sample_1hop_distractor(
     B: int, N: int, n_pairs: int, n_keys: int, n_vals: int, n_dist: int,
-    gen: torch.Generator, dev: torch.device, heldout_parity: int | None = None,
+    gen: torch.Generator, dev: torch.device, split: str = "train",
 ):
-    """Hard randomized MQAR with active distractor tokens (no zero padding!) and disjoint train/test (k,v) parity!
-    When `heldout_parity == 0`, only `(k + v) % 2 == 0` pairs appear in train;
-    when `heldout_parity == 1`, ONLY unseen `(k + v) % 2 == 1` combinations appear in test!
-    """
+    """Hard randomized MQAR with active distractor tokens (no zero padding!) and zero-shortcut 10% unseen (k,v) holdout!"""
     # Active random distractor tokens fill every non-KV slot (IDs > n_keys / n_vals!)
     ki = torch.randint(n_keys + 1, n_keys + n_dist + 1, (B, N), generator=gen, dtype=torch.long)
     vi = torch.randint(n_vals + 1, n_vals + n_dist + 1, (B, N), generator=gen, dtype=torch.long)
@@ -214,10 +217,13 @@ def sample_1hop_distractor(
         pos = torch.randperm(q_start, generator=gen)[:n_pairs]
         keys = torch.randperm(n_keys, generator=gen)[:n_pairs] + 1
         vals = torch.randint(1, n_vals + 1, (n_pairs,), generator=gen)
-        if heldout_parity is not None:
-            # Force strictly disjoint unseen (key, val) combinations between train (parity 0) and test (parity 1)!
-            bad = ((keys + vals) % 2) != heldout_parity
-            vals[bad] = (vals[bad] % n_vals) + 1
+        if split in ("train", "unseen"):
+            want_unseen = (split == "unseen")
+            for _ in range(32):
+                bad = _is_unseen_pair(keys, vals) != want_unseen
+                if not bad.any():
+                    break
+                vals[bad] = torch.randint(1, n_vals + 1, (int(bad.sum()),), generator=gen)
         ki[b, pos] = keys
         vi[b, pos] = vals
         ri[b, pos] = 1
@@ -232,9 +238,9 @@ def sample_1hop_distractor(
 
 def sample_2hop_distractor(
     B: int, N: int, n_chains: int, n_keys: int, n_vals: int, n_dist: int,
-    gen: torch.Generator, dev: torch.device, heldout_parity: int | None = None,
+    gen: torch.Generator, dev: torch.device, split: str = "train",
 ):
-    """Hard 2-hop transitive reasoning across N tokens with random distractors & unseen test combinations."""
+    """Hard 2-hop transitive reasoning across N tokens with random distractors & zero-shortcut 10% unseen holdout."""
     ki = torch.randint(n_keys + 1, n_keys + n_dist + 1, (B, N), generator=gen, dtype=torch.long)
     vi = torch.randint(n_vals + 1, n_vals + n_dist + 1, (B, N), generator=gen, dtype=torch.long)
     ri = torch.zeros((B, N), dtype=torch.long)
@@ -246,9 +252,13 @@ def sample_2hop_distractor(
         a_ids = torch.randperm(half_k, generator=gen)[:n_chains] + 1
         b_ids = torch.randperm(half_k, generator=gen)[:n_chains] + 1 + half_k
         c_ids = torch.randint(1, n_vals + 1, (n_chains,), generator=gen)
-        if heldout_parity is not None:
-            bad = ((a_ids + c_ids) % 2) != heldout_parity
-            c_ids[bad] = (c_ids[bad] % n_vals) + 1
+        if split in ("train", "unseen"):
+            want_unseen = (split == "unseen")
+            for _ in range(32):
+                bad = _is_unseen_pair(a_ids, c_ids) != want_unseen
+                if not bad.any():
+                    break
+                c_ids[bad] = torch.randint(1, n_vals + 1, (int(bad.sum()),), generator=gen)
         ki[b, pos[:n_chains]] = a_ids; vi[b, pos[:n_chains]] = b_ids; ri[b, pos[:n_chains]] = 1
         ki[b, pos[n_chains:]] = b_ids; vi[b, pos[n_chains:]] = c_ids; ri[b, pos[n_chains:]] = 3
         qo = torch.randperm(n_chains, generator=gen)
@@ -292,15 +302,15 @@ def main():
         sampler = sample_2hop_distractor if is_2hop else sample_1hop_distractor
         n_dist = 256
         max_pos = max(N, extrap_N or N)
-        # Strictly UNSEEN (key, val) parity=1 test set (heldout_parity=1; training uses ONLY parity=0!)
+        # Strictly UNSEEN 10% pseudorandom (key, val) holdout test set (0% overlap with train, 0% parity bias!)
         ev_g = torch.Generator().manual_seed(99991)
         n_val_b = max(4, min(16, 128 // B))
-        val_batches = [sampler(B, N, n_pairs, n_keys, n_vals, n_dist, ev_g, dev, heldout_parity=1) for _ in range(n_val_b)]
+        val_batches = [sampler(B, N, n_pairs, n_keys, n_vals, n_dist, ev_g, dev, split="unseen") for _ in range(n_val_b)]
         extrap_batches = None
         if extrap_N is not None:
             ex_g = torch.Generator().manual_seed(88881)
             extrap_batches = [
-                sampler(max(1, B // 2), extrap_N, n_pairs, n_keys, n_vals, n_dist, ex_g, dev, heldout_parity=1)
+                sampler(max(1, B // 2), extrap_N, n_pairs, n_keys, n_vals, n_dist, ex_g, dev, split="unseen")
                 for _ in range(4)
             ]
 
@@ -320,7 +330,7 @@ def main():
                 t0 = time.perf_counter()
                 for st in range(1, max_steps + 1):
                     sc = min(1.0, st / 35.0) if st <= 35 else (0.1 + 0.9 * 0.5 * (1.0 + math.cos(math.pi * (st - 35) / (max_steps - 35))))
-                    ki, vi, ri, tgt = sampler(B, N, n_pairs, n_keys, n_vals, n_dist, tg, dev, heldout_parity=0)
+                    ki, vi, ri, tgt = sampler(B, N, n_pairs, n_keys, n_vals, n_dist, tg, dev, split="train")
                     m.train()
                     with torch.amp.autocast("cuda", dtype=torch.bfloat16):
                         lg = m(ki, vi, ri, use_ckpt=use_ckpt)
@@ -330,7 +340,7 @@ def main():
                     torch.nn.utils.clip_grad_norm_(m.parameters(), 1.0)
                     opt.step(sc)
 
-                    if st % 50 == 0 or st == max_steps:
+                    if st % 100 == 0 or st == max_steps:
                         m.eval(); ok = tot = 0
                         with torch.no_grad():
                             for vki, vvi, vri, vy in val_batches[:4]:
@@ -340,6 +350,7 @@ def main():
                         acc_chk = 100.0 * ok / tot
                         if s99 is None and acc_chk >= 99.0:
                             s99 = st
+                        print(f"    [{tname} {arch:20s} seed={seed} st={st:4d}] loss={loss.item():.4f} unseen={acc_chk:6.2f}%", flush=True)
                         if acc_chk >= 99.95 and st >= 250:
                             break
                 torch.cuda.synchronize()

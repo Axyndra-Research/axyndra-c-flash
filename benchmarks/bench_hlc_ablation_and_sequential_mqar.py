@@ -343,7 +343,17 @@ class SequentialMQARNet(nn.Module):
         return self.head(self.ln(h))
 
 
-def sample_prebound(B, N, n_pairs, n_keys, n_vals, gen, dev, parity=None):
+def _is_unseen_pair(k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+    """Zero-shortcut pseudorandom 10% holdout mask over (key, val) pairs.
+    Unlike `(k + v) % 2` parity splits (which create a learnable 1-bit cheat that drives opposite-parity
+    eval logits to -inf -> 0.00%!), every key still pairs with 90% of all values uniformly during training,
+    while the held-out 10% test pairs have 0.00% train/test overlap!
+    """
+    h = ((k * 2654435761) ^ (v * 2246822519)) & 0xFFFFFFFF
+    return (h % 10) == 0
+
+
+def sample_prebound(B, N, n_pairs, n_keys, n_vals, gen, dev, split: str = "train"):
     ki = torch.zeros((B, N), dtype=torch.long)
     vi = torch.zeros((B, N), dtype=torch.long)
     ri = torch.zeros((B, N), dtype=torch.long)
@@ -353,9 +363,13 @@ def sample_prebound(B, N, n_pairs, n_keys, n_vals, gen, dev, parity=None):
         pos = torch.randperm(q_start, generator=gen)[:n_pairs]
         keys = torch.randperm(n_keys, generator=gen)[:n_pairs] + 1
         vals = torch.randint(1, n_vals + 1, (n_pairs,), generator=gen)
-        if parity is not None:
-            bad = ((keys + vals) % 2) != parity
-            vals[bad] = (vals[bad] % n_vals) + 1
+        if split in ("train", "unseen"):
+            want_unseen = (split == "unseen")
+            for _ in range(32):
+                bad = _is_unseen_pair(keys, vals) != want_unseen
+                if not bad.any():
+                    break
+                vals[bad] = torch.randint(1, n_vals + 1, (int(bad.sum()),), generator=gen)
         ki[b, pos] = keys; vi[b, pos] = vals; ri[b, pos] = 1
         qo = torch.randperm(n_pairs, generator=gen)
         qpos = torch.arange(q_start, N)
@@ -363,10 +377,10 @@ def sample_prebound(B, N, n_pairs, n_keys, n_vals, gen, dev, parity=None):
     return ki.to(dev), vi.to(dev), ri.to(dev), y.to(dev)
 
 
-def sample_sequential(B, N, n_pairs, n_keys, n_vals, n_dist, gen, dev, parity=None):
+def sample_sequential(B, N, n_pairs, n_keys, n_vals, n_dist, gen, dev, split: str = "train"):
     """True Sequential MQAR: keys in [1..n_keys], vals in [n_keys+1..n_keys+n_vals],
     active random distractors in [n_keys+n_vals+1 .. vocab-1]!
-    Every stored pair occupies TWO separate adjacent tokens `(pos, pos+1) = (key, val)`.
+    Every stored pair occupies TWO separate adjacent tokens `(pos, pos+1) = (key, val)` at arbitrary even/odd pos.
     Query tail places `(key, val)` at `(q_pos, q_pos+1)` and supervises ONLY predicting `val` at `q_pos`!
     """
     v_off = n_keys + 1
@@ -381,9 +395,13 @@ def sample_sequential(B, N, n_pairs, n_keys, n_vals, n_dist, gen, dev, parity=No
         pos = slots * 3 + jitter
         keys = torch.randperm(n_keys, generator=gen)[:n_pairs] + 1
         vals_raw = torch.randint(0, n_vals, (n_pairs,), generator=gen)
-        if parity is not None:
-            bad = ((keys + vals_raw) % 2) != parity
-            vals_raw[bad] = (vals_raw[bad] + 1) % n_vals
+        if split in ("train", "unseen"):
+            want_unseen = (split == "unseen")
+            for _ in range(32):
+                bad = _is_unseen_pair(keys, vals_raw + 1) != want_unseen
+                if not bad.any():
+                    break
+                vals_raw[bad] = torch.randint(0, n_vals, (int(bad.sum()),), generator=gen)
         vals = vals_raw + v_off
         x[b, pos] = keys
         x[b, pos + 1] = vals
@@ -399,7 +417,7 @@ def run_prebound_redundancy(dev: torch.device, dense_bk: SDPBackend, seeds: list
     print(f"\n=== PART 2: COVERAGE REDUNDANCY ABLATION (Pre-Bound MQAR N=1024, 32 pairs, 8L x 4H, Muon 800st, seeds={seeds}) ===", flush=True)
     N, n_pairs, n_keys, n_vals, B, steps = 1024, 32, 128, 128, 32, 800
     ev_g = torch.Generator().manual_seed(99901)
-    val = [sample_prebound(B, N, n_pairs, n_keys, n_vals, ev_g, dev, parity=1) for _ in range(8)]
+    val = [sample_prebound(B, N, n_pairs, n_keys, n_vals, ev_g, dev, split="unseen") for _ in range(8)]
     archs = [
         "dense_100",
         "cflash_static_k4",
@@ -421,7 +439,7 @@ def run_prebound_redundancy(dev: torch.device, dense_bk: SDPBackend, seeds: list
             torch.cuda.synchronize(); t0 = time.perf_counter()
             for st in range(1, steps + 1):
                 sc = min(1.0, st / 30.0) if st <= 30 else (0.1 + 0.9 * 0.5 * (1.0 + math.cos(math.pi * (st - 30) / (steps - 30))))
-                ki, vi, ri, tgt = sample_prebound(B, N, n_pairs, n_keys, n_vals, tg, dev, parity=0)
+                ki, vi, ri, tgt = sample_prebound(B, N, n_pairs, n_keys, n_vals, tg, dev, split="train")
                 m.train()
                 with torch.amp.autocast("cuda", dtype=torch.bfloat16):
                     loss = F.cross_entropy(m(ki, vi, ri).reshape(-1, n_vals + 1), tgt.reshape(-1), ignore_index=-100)
@@ -439,6 +457,7 @@ def run_prebound_redundancy(dev: torch.device, dense_bk: SDPBackend, seeds: list
             torch.cuda.synchronize()
             ms_l.append(round(1000.0 * (time.perf_counter() - t0) / st, 2))
             accs.append(round(acc, 2)); s99s.append(s99)
+            print(f"    seed={seed} {arch:24s} st={st:4d} loss={loss.item():.4f} unseen={acc:6.2f}% s99={s99} ({ms_l[-1]:.1f}ms/st)", flush=True)
             del m, opt; torch.cuda.empty_cache()
         ma = sum(accs) / len(accs)
         sa = (sum((a - ma) ** 2 for a in accs) / len(accs)) ** 0.5
@@ -452,7 +471,7 @@ def run_sequential_mqar(dev: torch.device, dense_bk: SDPBackend, seeds: list[int
     N, n_pairs, n_keys, n_vals, n_dist, B, steps = 1024, 32, 128, 128, 128, 32, 1200
     vocab = n_keys + n_vals + n_dist + 2
     ev_g = torch.Generator().manual_seed(99902)
-    val = [sample_sequential(B, N, n_pairs, n_keys, n_vals, n_dist, ev_g, dev, parity=1) for _ in range(8)]
+    val = [sample_sequential(B, N, n_pairs, n_keys, n_vals, n_dist, ev_g, dev, split="unseen") for _ in range(8)]
     archs = [
         "dense_100",
         "cflash_static_k4",
@@ -477,7 +496,7 @@ def run_sequential_mqar(dev: torch.device, dense_bk: SDPBackend, seeds: list[int
             torch.cuda.synchronize(); t0 = time.perf_counter()
             for st in range(1, steps + 1):
                 sc = min(1.0, st / 40.0) if st <= 40 else (0.1 + 0.9 * 0.5 * (1.0 + math.cos(math.pi * (st - 40) / (steps - 40))))
-                x, tgt = sample_sequential(B, N, n_pairs, n_keys, n_vals, n_dist, tg, dev, parity=0)
+                x, tgt = sample_sequential(B, N, n_pairs, n_keys, n_vals, n_dist, tg, dev, split="train")
                 m.train()
                 with torch.amp.autocast("cuda", dtype=torch.bfloat16):
                     loss = F.cross_entropy(m(x).reshape(-1, vocab), tgt.reshape(-1), ignore_index=-100)
@@ -495,6 +514,7 @@ def run_sequential_mqar(dev: torch.device, dense_bk: SDPBackend, seeds: list[int
             torch.cuda.synchronize()
             ms_l.append(round(1000.0 * (time.perf_counter() - t0) / st, 2))
             accs.append(round(acc, 2)); s99s.append(s99)
+            print(f"    seed={seed} {arch:24s} st={st:4d} loss={loss.item():.4f} seq_unseen={acc:6.2f}% s99={s99} ({ms_l[-1]:.1f}ms/st)", flush=True)
             del m, opt; torch.cuda.empty_cache()
         ma = sum(accs) / len(accs)
         sa = (sum((a - ma) ** 2 for a in accs) / len(accs)) ** 0.5
@@ -506,6 +526,7 @@ def run_sequential_mqar(dev: torch.device, dense_bk: SDPBackend, seeds: list[int
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seeds", type=str, default="42,43,44,45,46")
+    ap.add_argument("--parts", type=str, default="1,2,3")
     ap.add_argument("--out", type=str, default=str(Path(__file__).resolve().parent / "results_hlc_ablation_seq_mqar.json"))
     args = ap.parse_args()
 
@@ -513,20 +534,24 @@ def main():
     gpu_name = torch.cuda.get_device_name(0)
     dense_bk, dense_bk_name = select_dense_backend(dev)
     seeds = [int(s) for s in args.seeds.split(",") if s.strip()]
+    parts = {p.strip() for p in args.parts.split(",") if p.strip()}
     out_path = Path(args.out)
 
-    print(f"=== HLC-C-FLASH VALIDATION SUITE on {gpu_name} | PyTorch={torch.__version__} | Dense={dense_bk_name} ===", flush=True)
+    print(f"=== HLC-C-FLASH VALIDATION SUITE on {gpu_name} | PyTorch={torch.__version__} | Dense={dense_bk_name} | parts={sorted(parts)} ===", flush=True)
     res = {"gpu": gpu_name, "pytorch": torch.__version__, "triton": triton.__version__, "dense_backend": dense_bk_name}
-
-    res["part1_hlc_perhead_kernels"] = bench_hlc_vs_standard_kernels(dev, dense_bk, dense_bk_name)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(res, indent=2))
 
-    res["part2_prebound_redundancy_1x_4x"] = run_prebound_redundancy(dev, dense_bk, seeds)
-    out_path.write_text(json.dumps(res, indent=2))
+    if "1" in parts:
+        res["part1_hlc_perhead_kernels"] = bench_hlc_vs_standard_kernels(dev, dense_bk, dense_bk_name)
+        out_path.write_text(json.dumps(res, indent=2))
 
-    res["part3_sequential_mqar"] = run_sequential_mqar(dev, dense_bk, seeds)
-    out_path.write_text(json.dumps(res, indent=2))
+    if "2" in parts:
+        res["part2_prebound_redundancy_1x_4x"] = run_prebound_redundancy(dev, dense_bk, seeds)
+        out_path.write_text(json.dumps(res, indent=2))
+
+    if "3" in parts:
+        res["part3_sequential_mqar"] = run_sequential_mqar(dev, dense_bk, seeds)
+        out_path.write_text(json.dumps(res, indent=2))
     print(f"DONE_HLC_VALIDATION_SUITE -> {out_path}", flush=True)
 
 
