@@ -1,0 +1,176 @@
+﻿{
+  "gpu": "NVIDIA GeForce RTX 3090",
+  "pytorch": "2.13.0a0+9186a08b2c.nv26.07",
+  "triton": "3.7.1",
+  "dense_backend": "FLASH_ATTENTION",
+  "part1_hlc_perhead_kernels": {
+    "fwd_bwd": {
+      "MHA_D64_H16": [
+        {
+          "N": 2048,
+          "max_keys": 256,
+          "dense_ms": 1.409,
+          "cflash_shared_ms": 0.499,
+          "cflash_hlc_perhead_ms": 0.493,
+          "speedup_shared_vs_dense": 2.83,
+          "speedup_hlc_vs_dense": 2.86,
+          "hlc_vs_shared_ratio": 0.988
+        },
+        {
+          "N": 4096,
+          "max_keys": 320,
+          "dense_ms": 4.506,
+          "cflash_shared_ms": 0.905,
+          "cflash_hlc_perhead_ms": 0.935,
+          "speedup_shared_vs_dense": 4.98,
+          "speedup_hlc_vs_dense": 4.82,
+          "hlc_vs_shared_ratio": 1.034
+        },
+        {
+          "N": 8192,
+          "max_keys": 384,
+          "dense_ms": 16.316,
+          "cflash_shared_ms": 1.778,
+          "cflash_hlc_perhead_ms": 1.824,
+          "speedup_shared_vs_dense": 9.18,
+          "speedup_hlc_vs_dense": 8.94,
+          "hlc_vs_shared_ratio": 1.026
+        },
+        {
+          "N": 16384,
+          "max_keys": 512,
+          "dense_ms": 57.911,
+          "cflash_shared_ms": 4.278,
+          "cflash_hlc_perhead_ms": 4.315,
+          "speedup_shared_vs_dense": 13.54,
+          "speedup_hlc_vs_dense": 13.42,
+          "hlc_vs_shared_ratio": 1.009
+        },
+        {
+          "N": 32768,
+          "max_keys": 512,
+          "dense_ms": 231.867,
+          "cflash_shared_ms": 9.174,
+          "cflash_hlc_perhead_ms": 9.319,
+          "speedup_shared_vs_dense": 25.27,
+          "speedup_hlc_vs_dense": 24.88,
+          "hlc_vs_shared_ratio": 1.016
+        },
+        {
+          "N": 65536,
+          "max_keys": 512,
+          "dense_ms": 954.689,
+          "cflash_shared_ms": 18.447,
+          "cflash_hlc_perhead_ms": 18.74,
+          "speedup_shared_vs_dense": 51.75,
+          "speedup_hlc_vs_dense": 50.94,
+          "hlc_vs_shared_ratio": 1.016
+        }
+      ],
+      "GQA_D128_Hq16_Hkv4": [
+        {
+          "N": 2048,
+          "max_keys": 256,
+          "dense_ms": 2.269,
+          "cflash_shared_ms": 0.983,
+          "cflash_hlc_perhead_ms": 0.804,
+          "speedup_shared_vs_dense": 2.31,
+          "speedup_hlc_vs_dense": 2.82,
+          "hlc_vs_shared_ratio": 0.818
+        },
+        {
+          "N": 4096,
+          "max_keys": 320,
+          "dense_ms": 7.822,
+          "cflash_shared_ms": 1.631,
+          "cflash_hlc_perhead_ms": 1.647,
+          "speedup_shared_vs_dense": 4.8,
+          "speedup_hlc_vs_dense": 4.75,
+          "hlc_vs_shared_ratio": 1.01
+        },
+        {
+          "N": 8192,
+          "max_keys": 384,
+          "dense_ms": 29.162,
+          "cflash_shared_ms": 3.564,
+          "cflash_hlc_perhead_ms": 3.676,
+          "speedup_shared_vs_dense": 8.18,
+          "speedup_hlc_vs_dense": 7.93,
+          "hlc_vs_shared_ratio": 1.031
+        },
+        {
+          "N": 16384,
+          "max_keys": 512,
+          "dense_ms": 114.985,
+          "cflash_shared_ms": 8.812,
+          "cflash_hlc_perhead_ms": 9.205,
+          "speedup_shared_vs_dense": 13.05,
+          "speedup_hlc_vs_dense": 12.49,
+          "hlc_vs_shared_ratio": 1.045
+        },
+        {
+          "N": 32768,
+          "max_keys": 512,
+          "dense_ms": 460.967,
+          "cflash_shared_ms": 18.288,
+          "cflash_hlc_perhead_ms": 18.637,
+          "speedup_shared_vs_dense": 25.21,
+          "speedup_hlc_vs_dense": 24.73,
+          "hlc_vs_shared_ratio": 1.019
+        },
+        {
+          "N": 65536,
+          "max_keys": 512,
+          "dense_ms": 1854.22,
+          "cflash_shared_ms": 38.081,
+          "cflash_hlc_perhead_ms": 37.876,
+          "speedup_shared_vs_dense": 48.69,
+          "speedup_hlc_vs_dense": 48.95,
+          "hlc_vs_shared_ratio": 0.995
+        }
+      ]
+    },
+    "fwd_only": {
+      "MHA_D64_H16": [
+        {
+          "N": 16384,
+          "dense_ms": 17.753,
+          "hlc_perhead_ms": 0.907,
+          "speedup_hlc": 19.58
+        },
+        {
+          "N": 65536,
+          "dense_ms": 272.238,
+          "hlc_perhead_ms": 3.557,
+          "speedup_hlc": 76.54
+        },
+        {
+          "N": 131072,
+          "dense_ms": 1086.315,
+          "hlc_perhead_ms": 7.688,
+          "speedup_hlc": 141.3
+        }
+      ],
+      "GQA_D128_Hq16_Hkv4": [
+        {
+          "N": 16384,
+          "dense_ms": 34.728,
+          "hlc_perhead_ms": 1.826,
+          "speedup_hlc": 19.02
+        },
+        {
+          "N": 65536,
+          "dense_ms": 572.525,
+          "hlc_perhead_ms": 7.792,
+          "speedup_hlc": 73.48
+        },
+        {
+          "N": 131072,
+          "dense_ms": 2315.445,
+          "hlc_perhead_ms": 15.14,
+          "speedup_hlc": 152.94
+        }
+      ]
+    }
+  }
+}

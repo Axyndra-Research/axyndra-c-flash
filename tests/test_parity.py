@@ -113,6 +113,37 @@ def test_autograd_parity() -> None:
     assert q_f32.grad is not None and k_f32.grad is not None and v_f32.grad is not None
     print("  [PASS GQA_D128_autocast_max_xor_0       ] dtype=bf16 | grads=OK")
 
+    # Test learnable per-head distant logit bias `xor_bias` (exact O, dQ, dK, dV, d_xor_bias parity — even & non-32!)
+    for label, N in [("GQA D=128 N=1024 HLC xor_bias", 1024), ("GQA D=128 N=1037 HLC xor_bias non-32", 1037)]:
+        torch.manual_seed(77)
+        q_r = (torch.randn(2, 8, N, 128, dtype=torch.bfloat16, device=dev) * 0.2).requires_grad_(True)
+        k_r = (torch.randn(2, 2, N, 128, dtype=torch.bfloat16, device=dev) * 0.2).requires_grad_(True)
+        v_r = (torch.randn(2, 2, N, 128, dtype=torch.bfloat16, device=dev) * 0.2).requires_grad_(True)
+        xb_r = torch.linspace(-4.0, -0.5, 8, dtype=torch.float32, device=dev).requires_grad_(True)
+        do = torch.randn(2, 8, N, 128, dtype=torch.bfloat16, device=dev) * 0.2
+        o_ref = reference_block_xor_cayley_attention(
+            q_r, k_r, v_r, block_size=32, local_blocks=2, max_xor_blocks=6, layer_idx=3, num_layers=8, per_head=True, xor_bias=xb_r
+        )
+        o_ref.backward(do)
+
+        q_t = q_r.detach().clone().requires_grad_(True)
+        k_t = k_r.detach().clone().requires_grad_(True)
+        v_t = v_r.detach().clone().requires_grad_(True)
+        xb_t = xb_r.detach().clone().requires_grad_(True)
+        o_got = block_xor_cayley_attention(
+            q_t, k_t, v_t, block_size=32, local_blocks=2, max_xor_blocks=6, layer_idx=3, num_layers=8, per_head=True, xor_bias=xb_t
+        )
+        o_got.backward(do)
+
+        e_o = (o_ref.float() - o_got.float()).abs().max().item()
+        e_dq = (q_r.grad.float() - q_t.grad.float()).abs().max().item()
+        e_dk = (k_r.grad.float() - k_t.grad.float()).abs().max().item()
+        e_dv = (v_r.grad.float() - v_t.grad.float()).abs().max().item()
+        e_xb = (xb_r.grad.float() - xb_t.grad.float()).abs().max().item()
+        rel_xb = e_xb / max(1e-6, xb_r.grad.float().abs().max().item())
+        assert max(e_o, e_dq, e_dk, e_dv) < 0.025 and rel_xb < 0.02, f"FAIL {label}: {(e_o, e_dq, e_dk, e_dv, e_xb, rel_xb)}"
+        print(f"  [PASS {label:38s}] O={e_o:.5f} | dQ={e_dq:.5f} | dK={e_dk:.5f} | dV={e_dv:.5f} | dBeta_rel={rel_xb:.5f}")
+
 
 if __name__ == "__main__":
     print("=== Axyndra-C-Flash Unit Test Suite (v0.2) ===")

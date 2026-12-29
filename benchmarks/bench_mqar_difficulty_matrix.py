@@ -102,6 +102,7 @@ class MatrixBlock(nn.Module):
         self.local_blocks = local_blocks
         self.max_xor_blocks = max_xor_blocks
         self.n1, self.n2 = nn.RMSNorm(d), nn.RMSNorm(d)
+        self.q_norm, self.k_norm = nn.RMSNorm(self.hd), nn.RMSNorm(self.hd)
         self.qkv = nn.Linear(d, 3 * d, bias=False)
         self.o_proj = nn.Linear(d, d, bias=False)
         self.w_gate = nn.Linear(d, 2 * d, bias=False)
@@ -111,6 +112,7 @@ class MatrixBlock(nn.Module):
     def forward(self, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
         B, T, D = x.shape
         q, k, v = self.qkv(self.n1(x)).view(B, T, 3, self.hq, self.hd).unbind(dim=2)
+        q, k = self.q_norm(q), self.k_norm(k)
         q, k, v = q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)
         cq, sq = cos.to(q.dtype), sin.to(q.dtype)
         q = q * cq + torch.cat([-q[..., self.hd // 2 :], q[..., : self.hd // 2]], dim=-1) * sq
@@ -283,6 +285,9 @@ def main():
     ap.add_argument("--tiers", type=str, default="4k,4k_2h,8k")
     ap.add_argument("--archs", type=str, default="dense_100,cflash_hlc_100,hybrid_75_25_hlc,hybrid_75_25_swa")
     ap.add_argument("--seeds", type=str, default="42,43,44,45,46")
+    ap.add_argument("--curriculum", action="store_true", help="Identical 2K->4K->N length warmup across all archs for >=16K tiers")
+    ap.add_argument("--batch-mult", type=int, default=1, help="Multiply tier batch size (e.g. 2 or 4 on 96GB GPU)")
+    ap.add_argument("--lr2", type=float, default=1.5e-2)
     ap.add_argument("--out", type=str, default=str(Path(__file__).resolve().parent / "results_mqar_matrix.json"))
     args = ap.parse_args()
 
@@ -298,7 +303,8 @@ def main():
     all_res = {"gpu": gpu_name, "pytorch": torch.__version__, "dense_backend": dense_bk_name, "tiers": {}}
 
     for tname in tier_names:
-        N, n_pairs, is_2hop, layers, d, hq, k_sh, B, max_steps, n_keys, n_vals, use_ckpt, extrap_N = TIERS[tname]
+        N, n_pairs, is_2hop, layers, d, hq, k_sh, B_base, max_steps, n_keys, n_vals, use_ckpt, extrap_N = TIERS[tname]
+        B = B_base * max(1, args.batch_mult)
         sampler = sample_2hop_distractor if is_2hop else sample_1hop_distractor
         n_dist = 256
         max_pos = max(N, extrap_N or N)
@@ -321,7 +327,7 @@ def main():
             for seed in seeds:
                 torch.manual_seed(seed)
                 m = MQARMatrixNet(n_keys, n_vals, n_dist, max_pos, arch, dense_bk, d=d, layers=layers, hq=hq, local_blocks=2, k_sh=k_sh).to(dev)
-                opt = MuonHybrid(m, lr2=1.5e-2, lr1=2.0e-3)
+                opt = MuonHybrid(m, lr2=args.lr2, lr1=2.0e-3)
                 tg = torch.Generator().manual_seed(seed * 1000 + 13)
                 s99 = None
                 acc = 0.0
@@ -330,7 +336,14 @@ def main():
                 t0 = time.perf_counter()
                 for st in range(1, max_steps + 1):
                     sc = min(1.0, st / 35.0) if st <= 35 else (0.1 + 0.9 * 0.5 * (1.0 + math.cos(math.pi * (st - 35) / (max_steps - 35))))
-                    ki, vi, ri, tgt = sampler(B, N, n_pairs, n_keys, n_vals, n_dist, tg, dev, split="train")
+                    # Identical length curriculum for all archs when --curriculum is enabled and N >= 16384
+                    if args.curriculum and N >= 16384 and st <= 150:
+                        cur_N, cur_pairs, cur_B = 2048, min(n_pairs, 64), min(16, B * 4)
+                    elif args.curriculum and N >= 16384 and st <= 300:
+                        cur_N, cur_pairs, cur_B = 4096, min(n_pairs, 128), min(16, B * 2)
+                    else:
+                        cur_N, cur_pairs, cur_B = N, n_pairs, B
+                    ki, vi, ri, tgt = sampler(cur_B, cur_N, cur_pairs, n_keys, n_vals, n_dist, tg, dev, split="train")
                     m.train()
                     with torch.amp.autocast("cuda", dtype=torch.bfloat16):
                         lg = m(ki, vi, ri, use_ckpt=use_ckpt)

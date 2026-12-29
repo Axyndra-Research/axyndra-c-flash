@@ -89,7 +89,7 @@ def _get_shifts_tensor(shifts_spec: tuple, device: torch.device) -> tuple[torch.
 
 @triton.jit
 def _bxor_fwd_kernel(
-    Q, K, V, SHIFTS, O, LSE,
+    Q, K, V, SHIFTS, XOR_BIAS, O, LSE,
     s_qb, s_qh, s_qn, s_qd,
     s_kb, s_kh, s_kn, s_kd,
     s_vb, s_vh, s_vn, s_vd,
@@ -101,6 +101,7 @@ def _bxor_fwd_kernel(
     HEAD_DIM: tl.constexpr,
     LOCAL_BLOCKS: tl.constexpr,
     EVEN_N: tl.constexpr,
+    HAS_XOR_BIAS: tl.constexpr,
 ):
     bq = tl.program_id(0)
     bh = tl.program_id(1)
@@ -152,6 +153,8 @@ def _bxor_fwd_kernel(
         m_i = m_ij
 
     # 2) Zero-table causal Block-XOR-Cayley jumps: bk = bq ^ shift[p] (`bk < loc_start`)
+    if HAS_XOR_BIAS:
+        xb = tl.load(XOR_BIAS + hq).to(tl.float32)
     for p_idx in range(N_SHIFTS):
         s = tl.load(SHIFTS + hq * s_sh_h + p_idx)
         bk = bq ^ s
@@ -160,6 +163,8 @@ def _bxor_fwd_kernel(
             k = tl.load(k_base + offs_n[:, None] * s_kn + offs_d[None, :] * s_kd)
             v = tl.load(v_base + offs_n[:, None] * s_vn + offs_d[None, :] * s_vd)
             qk = tl.dot(q, tl.trans(k)) * sm_scale
+            if HAS_XOR_BIAS:
+                qk = qk + xb
             m_ij = tl.maximum(m_i, tl.max(qk, 1))
             p = tl.exp(qk - m_ij[:, None])
             alpha = tl.exp(m_i - m_ij)
@@ -181,16 +186,17 @@ def _bxor_fwd_kernel(
 
 @triton.jit
 def _bxor_bwd_dq_kernel(
-    Q, K, V, DO, LSE, DELTA, SHIFTS, DQ,
+    Q, K, V, DO, LSE, DELTA, SHIFTS, XOR_BIAS, DQ, DB_PART,
     s_qb, s_qh, s_qn, s_qd,
     s_kb, s_kh, s_kn, s_kd,
     s_lbh, s_ln,
-    H_Q, G_SIZE, N, sm_scale, s_sh_h,
+    H_Q, G_SIZE, N, NB, sm_scale, s_sh_h,
     N_SHIFTS: tl.constexpr,
     BLOCK: tl.constexpr,
     HEAD_DIM: tl.constexpr,
     LOCAL_BLOCKS: tl.constexpr,
     EVEN_N: tl.constexpr,
+    HAS_XOR_BIAS: tl.constexpr,
 ):
     bq = tl.program_id(0)
     bh = tl.program_id(1)
@@ -242,6 +248,9 @@ def _bxor_bwd_dq_kernel(
         ds = (p * (dp - delta[:, None]) * sm_scale).to(q.dtype)
         dq += tl.dot(ds, k)
 
+    if HAS_XOR_BIAS:
+        xb = tl.load(XOR_BIAS + hq).to(tl.float32)
+        db_acc = tl.zeros([], dtype=tl.float32)
     for p_idx in range(N_SHIFTS):
         s = tl.load(SHIFTS + hq * s_sh_h + p_idx)
         bk = bq ^ s
@@ -250,11 +259,18 @@ def _bxor_bwd_dq_kernel(
             k = tl.load(k_base + offs_n[:, None] * s_kn + offs_d[None, :] * s_kd)
             v = tl.load(v_base + offs_n[:, None] * s_kn + offs_d[None, :] * s_kd)
             qk = tl.dot(q, tl.trans(k)) * sm_scale
+            if HAS_XOR_BIAS:
+                qk = qk + xb
             if not EVEN_N:
                 qk = tl.where(offs_m[:, None] < N, qk, -1e30)
             p = tl.exp(qk - lse[:, None])
             dp = tl.dot(do, tl.trans(v))
-            ds = (p * (dp - delta[:, None]) * sm_scale).to(q.dtype)
+            ds_raw = p * (dp - delta[:, None])
+            if HAS_XOR_BIAS:
+                if not EVEN_N:
+                    ds_raw = tl.where(offs_m[:, None] < N, ds_raw, 0.0)
+                db_acc += tl.sum(ds_raw)
+            ds = (ds_raw * sm_scale).to(q.dtype)
             dq += tl.dot(ds, k)
 
     dq_base = DQ + b_idx * s_qb + hq * s_qh
@@ -262,11 +278,13 @@ def _bxor_bwd_dq_kernel(
         tl.store(dq_base + offs_m[:, None] * s_qn + offs_d[None, :] * s_qd, dq.to(q.dtype))
     else:
         tl.store(dq_base + offs_m[:, None] * s_qn + offs_d[None, :] * s_qd, dq.to(q.dtype), mask=offs_m[:, None] < N)
+    if HAS_XOR_BIAS:
+        tl.store(DB_PART + bh * NB + bq, db_acc)
 
 
 @triton.jit
 def _bxor_bwd_dkv_kernel(
-    Q, K, V, DO, LSE, DELTA, SHIFTS, DK, DV,
+    Q, K, V, DO, LSE, DELTA, SHIFTS, XOR_BIAS, DK, DV,
     s_qb, s_qh, s_qn, s_qd,
     s_kb, s_kh, s_kn, s_kd,
     s_lbh, s_ln,
@@ -276,6 +294,7 @@ def _bxor_bwd_dkv_kernel(
     HEAD_DIM: tl.constexpr,
     LOCAL_BLOCKS: tl.constexpr,
     EVEN_N: tl.constexpr,
+    HAS_XOR_BIAS: tl.constexpr,
 ):
     # SELF-TRANSPOSE + LOCK-FREE GQA REDUCTION:
     # One program per `(key_block bk, batch b, kv_head hkv)` accumulates over all `G_SIZE` query heads in group!
@@ -341,6 +360,8 @@ def _bxor_bwd_dkv_kernel(
             dk += tl.dot(tl.trans(ds), q)
 
         # 2) Self-transpose XOR-Cayley query blocks `bq = bk ^ shift[p]` with `bk + LOCAL_BLOCKS <= bq < NB`
+        if HAS_XOR_BIAS:
+            xb = tl.load(XOR_BIAS + hq).to(tl.float32)
         for p_idx in range(N_SHIFTS):
             s = tl.load(SHIFTS + hq * s_sh_h + p_idx)
             bq = bk ^ s
@@ -358,6 +379,8 @@ def _bxor_bwd_dkv_kernel(
                     lse = tl.load(LSE + bh * s_lbh + offs_m * s_ln, mask=m_ok, other=0.0)
                     delta = tl.load(DELTA + bh * s_lbh + offs_m * s_ln, mask=m_ok, other=0.0)
                 qk = tl.dot(q, tl.trans(k)) * sm_scale
+                if HAS_XOR_BIAS:
+                    qk = qk + xb
                 if not EVEN_N:
                     qk = tl.where(offs_m[:, None] < N, qk, -1e30)
                 p = tl.exp(qk - lse[:, None])
@@ -391,6 +414,7 @@ class BlockXORCayleyFlashAttn(torch.autograd.Function):
         max_xor_blocks: int = 14,
         sm_scale: float | None = None,
         shifts_tuple: tuple[int, ...] | None = None,
+        xor_bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
         assert q.dim() == 4 and k.dim() == 4 and v.dim() == 4, "Expected [B, H, N, D]"
         B, H_q, N, D = q.shape
@@ -410,11 +434,20 @@ class BlockXORCayleyFlashAttn(torch.autograd.Function):
         resolved = shifts_tuple if shifts_tuple is not None else build_block_cayley_shifts(nb, max_xor_blocks, local_blocks=local_blocks)
         shifts_t, n_shifts, s_sh_h = _get_shifts_tensor(resolved, q.device)
 
+        has_xb = xor_bias is not None
+        if has_xb:
+            assert xor_bias.ndim == 1 and xor_bias.shape[0] == H_q, f"xor_bias must be [H_q={H_q}], got {tuple(xor_bias.shape)}"
+            xb_f32 = xor_bias.float().contiguous()
+            xb_dtype = xor_bias.dtype
+        else:
+            xb_f32 = shifts_t  # unused dummy pointer when HAS_XOR_BIAS=False
+            xb_dtype = None
+
         o = torch.empty_like(q)
         lse = torch.empty((B * H_q, N), dtype=torch.float32, device=q.device)
         grid = (nb, B * H_q)
         _bxor_fwd_kernel[grid](
-            q, k, v, shifts_t, o, lse,
+            q, k, v, shifts_t, xb_f32, o, lse,
             q.stride(0), q.stride(1), q.stride(2), q.stride(3),
             k.stride(0), k.stride(1), k.stride(2), k.stride(3),
             v.stride(0), v.stride(1), v.stride(2), v.stride(3),
@@ -423,43 +456,48 @@ class BlockXORCayleyFlashAttn(torch.autograd.Function):
             H_q, g_size, N, scale, s_sh_h,
             N_SHIFTS=n_shifts,
             BLOCK=block_size, HEAD_DIM=D, LOCAL_BLOCKS=local_blocks, EVEN_N=even_n,
+            HAS_XOR_BIAS=has_xb,
             num_warps=4, num_stages=2,
         )
-        ctx.save_for_backward(q, k, v, o, lse, shifts_t)
-        ctx.meta = (B, H_q, H_kv, g_size, N, nb, D, block_size, local_blocks, n_shifts, s_sh_h, even_n, scale)
+        ctx.save_for_backward(q, k, v, o, lse, shifts_t, xb_f32)
+        ctx.meta = (B, H_q, H_kv, g_size, N, nb, D, block_size, local_blocks, n_shifts, s_sh_h, even_n, scale, has_xb, xb_dtype)
         return o
 
     @staticmethod
     def backward(ctx, do: torch.Tensor):
-        q, k, v, o, lse, shifts_t = ctx.saved_tensors
-        B, H_q, H_kv, g_size, N, nb, D, block_size, local_blocks, n_shifts, s_sh_h, even_n, scale = ctx.meta
+        q, k, v, o, lse, shifts_t, xb_f32 = ctx.saved_tensors
+        B, H_q, H_kv, g_size, N, nb, D, block_size, local_blocks, n_shifts, s_sh_h, even_n, scale, has_xb, xb_dtype = ctx.meta
         do = do.to(q.dtype).contiguous()
         delta = (o.float() * do.float()).sum(dim=-1).view(B * H_q, N).contiguous()
         dq = torch.empty_like(q)
         dk = torch.empty_like(k)
         dv = torch.empty_like(v)
+        db_part = torch.empty((B * H_q, nb), dtype=torch.float32, device=q.device) if has_xb else lse
 
         _bxor_bwd_dq_kernel[(nb, B * H_q)](
-            q, k, v, do, lse, delta, shifts_t, dq,
+            q, k, v, do, lse, delta, shifts_t, xb_f32, dq, db_part,
             q.stride(0), q.stride(1), q.stride(2), q.stride(3),
             k.stride(0), k.stride(1), k.stride(2), k.stride(3),
             lse.stride(0), lse.stride(1),
-            H_q, g_size, N, scale, s_sh_h,
+            H_q, g_size, N, nb, scale, s_sh_h,
             N_SHIFTS=n_shifts,
             BLOCK=block_size, HEAD_DIM=D, LOCAL_BLOCKS=local_blocks, EVEN_N=even_n,
+            HAS_XOR_BIAS=has_xb,
             num_warps=4, num_stages=2,
         )
         _bxor_bwd_dkv_kernel[(nb, B * H_kv)](
-            q, k, v, do, lse, delta, shifts_t, dk, dv,
+            q, k, v, do, lse, delta, shifts_t, xb_f32, dk, dv,
             q.stride(0), q.stride(1), q.stride(2), q.stride(3),
             k.stride(0), k.stride(1), k.stride(2), k.stride(3),
             lse.stride(0), lse.stride(1),
             H_q, H_kv, g_size, N, nb, scale, s_sh_h,
             N_SHIFTS=n_shifts,
             BLOCK=block_size, HEAD_DIM=D, LOCAL_BLOCKS=local_blocks, EVEN_N=even_n,
+            HAS_XOR_BIAS=has_xb,
             num_warps=4, num_stages=2,
         )
-        return dq, dk, dv, None, None, None, None, None
+        d_xb = db_part.view(B, H_q, nb).sum(dim=(0, 2)).to(xb_dtype) if has_xb else None
+        return dq, dk, dv, None, None, None, None, None, d_xb
 
 
 def block_xor_cayley_attention(
@@ -475,11 +513,14 @@ def block_xor_cayley_attention(
     num_layers: int | None = None,
     per_head: bool = False,
     start_cover_layer: int = 0,
+    xor_bias: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Drop-in Zero-Table Tensor-Core Block-XOR-Cayley FlashAttention (`[B, H, N, D]`).
 
     Pass `layer_idx` and `num_layers` (with `per_head=True` for Head x Layer Covering HLC-C-Flash!)
     to achieve 100% direct 1-hop causal coverage across the stack at zero extra FLOPs and 0 MB tables.
+    Pass optional `xor_bias` (`[H_q]` learnable parameter, e.g. initialized to `-4.0`) to apply a
+    per-head distant logit bias `beta_{l,h}` to XOR blocks without diluting early local softmax gradients.
     """
     if q.is_cuda and torch.is_autocast_enabled("cuda"):
         amp_dt = torch.get_autocast_dtype("cuda")
@@ -495,7 +536,7 @@ def block_xor_cayley_attention(
         nb, max_xor_blocks, local_blocks, q.shape[1], shifts, layer_idx, num_layers,
         per_head=per_head, start_cover_layer=start_cover_layer,
     )
-    return BlockXORCayleyFlashAttn.apply(q, k, v, block_size, local_blocks, max_xor_blocks, sm_scale, resolved)
+    return BlockXORCayleyFlashAttn.apply(q, k, v, block_size, local_blocks, max_xor_blocks, sm_scale, resolved, xor_bias)
 
 
 def reference_block_xor_cayley_attention(
@@ -511,8 +552,9 @@ def reference_block_xor_cayley_attention(
     num_layers: int | None = None,
     per_head: bool = False,
     start_cover_layer: int = 0,
+    xor_bias: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """Exact PyTorch reference implementation for unit testing and parity verification (supports GQA, per-head & arbitrary N)."""
+    """Exact PyTorch reference implementation for unit testing and parity verification (supports GQA, per-head, xor_bias & arbitrary N)."""
     B, H_q, N, D = q.shape
     H_kv = k.shape[1]
     g_size = H_q // H_kv
@@ -530,7 +572,8 @@ def reference_block_xor_cayley_attention(
     scale = (1.0 / math.sqrt(D)) if sm_scale is None else float(sm_scale)
     scores = torch.matmul(q.float(), k_exp.float().transpose(-2, -1)) * scale
     if not is_per_head:
-        mask = torch.zeros((N, N), dtype=torch.bool, device=q.device)
+        loc_mask = torch.zeros((N, N), dtype=torch.bool, device=q.device)
+        xor_mask = torch.zeros((N, N), dtype=torch.bool, device=q.device)
         for bq in range(nb):
             q0, q1 = bq * block_size, min(N, (bq + 1) * block_size)
             ls = max(0, bq - local_blocks + 1)
@@ -538,17 +581,20 @@ def reference_block_xor_cayley_attention(
                 k0, k1 = bk * block_size, min(N, (bk + 1) * block_size)
                 if bk == bq:
                     sz = q1 - q0
-                    mask[q0:q1, k0:k1] = torch.tril(torch.ones((sz, sz), dtype=torch.bool, device=q.device))
+                    loc_mask[q0:q1, k0:k1] = torch.tril(torch.ones((sz, sz), dtype=torch.bool, device=q.device))
                 else:
-                    mask[q0:q1, k0:k1] = True
+                    loc_mask[q0:q1, k0:k1] = True
             for s in resolved:
                 bk = bq ^ s
                 if bk < ls:
                     k0, k1 = bk * block_size, min(N, (bk + 1) * block_size)
-                    mask[q0:q1, k0:k1] = True
-        scores = scores.masked_fill(~mask.view(1, 1, N, N), float("-inf"))
+                    xor_mask[q0:q1, k0:k1] = True
+        if xor_bias is not None:
+            scores = scores + xor_mask.view(1, 1, N, N).float() * xor_bias.float().view(1, H_q, 1, 1)
+        scores = scores.masked_fill(~(loc_mask | xor_mask).view(1, 1, N, N), float("-inf"))
     else:
-        mask = torch.zeros((H_q, N, N), dtype=torch.bool, device=q.device)
+        loc_mask = torch.zeros((H_q, N, N), dtype=torch.bool, device=q.device)
+        xor_mask = torch.zeros((H_q, N, N), dtype=torch.bool, device=q.device)
         for h in range(H_q):
             for bq in range(nb):
                 q0, q1 = bq * block_size, min(N, (bq + 1) * block_size)
@@ -557,15 +603,17 @@ def reference_block_xor_cayley_attention(
                     k0, k1 = bk * block_size, min(N, (bk + 1) * block_size)
                     if bk == bq:
                         sz = q1 - q0
-                        mask[h, q0:q1, k0:k1] = torch.tril(torch.ones((sz, sz), dtype=torch.bool, device=q.device))
+                        loc_mask[h, q0:q1, k0:k1] = torch.tril(torch.ones((sz, sz), dtype=torch.bool, device=q.device))
                     else:
-                        mask[h, q0:q1, k0:k1] = True
+                        loc_mask[h, q0:q1, k0:k1] = True
                 for s in resolved[h]:
                     bk = bq ^ s
                     if bk < ls:
                         k0, k1 = bk * block_size, min(N, (bk + 1) * block_size)
-                        mask[h, q0:q1, k0:k1] = True
-        scores = scores.masked_fill(~mask.unsqueeze(0), float("-inf"))
+                        xor_mask[h, q0:q1, k0:k1] = True
+        if xor_bias is not None:
+            scores = scores + xor_mask.unsqueeze(0).float() * xor_bias.float().view(1, H_q, 1, 1)
+        scores = scores.masked_fill(~(loc_mask | xor_mask).unsqueeze(0), float("-inf"))
     probs = F.softmax(scores, dim=-1).to(v.dtype)
     return torch.matmul(probs, v_exp)
 
@@ -583,6 +631,8 @@ class BlockXORCayleyAttention(nn.Module):
         per_head: bool = False,
         start_cover_layer: int = 0,
         shifts: tuple | list | None = None,
+        num_heads: int | None = None,
+        learnable_xor_bias_init: float | None = None,
     ):
         super().__init__()
         self.block_size = block_size
@@ -593,6 +643,11 @@ class BlockXORCayleyAttention(nn.Module):
         self.per_head = per_head
         self.start_cover_layer = start_cover_layer
         self.shifts = shifts
+        if learnable_xor_bias_init is not None:
+            assert num_heads is not None and num_heads > 0, "num_heads required when learnable_xor_bias_init is set"
+            self.xor_bias = nn.Parameter(torch.full((num_heads,), float(learnable_xor_bias_init), dtype=torch.float32))
+        else:
+            self.register_parameter("xor_bias", None)
 
     def forward(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
         return block_xor_cayley_attention(
@@ -605,4 +660,5 @@ class BlockXORCayleyAttention(nn.Module):
             num_layers=self.num_layers,
             per_head=self.per_head,
             start_cover_layer=self.start_cover_layer,
+            xor_bias=self.xor_bias,
         )
