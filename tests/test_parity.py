@@ -44,18 +44,19 @@ def test_autograd_parity() -> None:
     assert torch.cuda.is_available(), "CUDA GPU required"
     dev = torch.device("cuda")
     configs = [
-        # (label, B, Hq, Hkv, N, D, dtype, max_xor, layer_idx, num_layers)
-        ("MHA D=64  N=1024 k=6  BF16",        1, 4, 4, 1024,  64, torch.bfloat16,  6, None, None),
-        ("MHA D=128 N=1024 k=6  BF16",        1, 4, 4, 1024, 128, torch.bfloat16,  6, None, None),
-        ("GQA D=128 N=1024 k=6  BF16",        1, 8, 2, 1024, 128, torch.bfloat16,  6, None, None),
-        ("GQA D=64  N=1000 k=6  BF16 non-32", 1, 8, 2, 1000,  64, torch.bfloat16,  6, None, None),
-        ("GQA D=128 N=1037 k=6  FP16 non-32", 1, 8, 2, 1037, 128, torch.float16,   6, None, None),
+        # (label, B, Hq, Hkv, N, D, dtype, max_xor, layer_idx, num_layers, per_head)
+        ("MHA D=64  N=1024 k=6  BF16",        1, 4, 4, 1024,  64, torch.bfloat16,  6, None, None, False),
+        ("MHA D=128 N=1024 k=6  BF16",        1, 4, 4, 1024, 128, torch.bfloat16,  6, None, None, False),
+        ("GQA D=128 N=1024 k=6  BF16",        1, 8, 2, 1024, 128, torch.bfloat16,  6, None, None, False),
+        ("GQA D=64  N=1000 k=6  BF16 non-32", 1, 8, 2, 1000,  64, torch.bfloat16,  6, None, None, False),
+        ("GQA D=128 N=1037 k=6  FP16 non-32", 1, 8, 2, 1037, 128, torch.float16,   6, None, None, False),
         # Headline-budget parity: max_xor_blocks = 14 at N = 4096 (MHA D=64 + GQA D=128 + Layer-Complementary!)
-        ("MHA D=64  N=4096 k=14 BF16",        1, 2, 2, 4096,  64, torch.bfloat16, 14, None, None),
-        ("GQA D=128 N=4096 k=14 BF16",        1, 4, 2, 4096, 128, torch.bfloat16, 14, None, None),
-        ("GQA D=128 N=4096 k=14 LayerComp L3",1, 4, 2, 4096, 128, torch.bfloat16, 14,    3,    8),
+        ("MHA D=64  N=4096 k=14 BF16",        1, 2, 2, 4096,  64, torch.bfloat16, 14, None, None, False),
+        ("GQA D=128 N=4096 k=14 BF16",        1, 4, 2, 4096, 128, torch.bfloat16, 14, None, None, False),
+        ("GQA D=128 N=4096 k=14 LayerComp L3",1, 4, 2, 4096, 128, torch.bfloat16, 14,    3,    8, False),
+        ("GQA D=128 N=4096 k=14 HLC PerHead", 1, 8, 2, 4096, 128, torch.bfloat16, 14,    3,    8, True),
     ]
-    for label, B, Hq, Hkv, N, D, dt, mx, l_idx, n_l in configs:
+    for label, B, Hq, Hkv, N, D, dt, mx, l_idx, n_l, ph in configs:
         torch.manual_seed(42)
         q_r = (torch.randn(B, Hq, N, D, dtype=dt, device=dev) * 0.2).requires_grad_(True)
         k_r = (torch.randn(B, Hkv, N, D, dtype=dt, device=dev) * 0.2).requires_grad_(True)
@@ -63,7 +64,7 @@ def test_autograd_parity() -> None:
         do = torch.randn(B, Hq, N, D, dtype=dt, device=dev) * 0.2
 
         o_ref = reference_block_xor_cayley_attention(
-            q_r, k_r, v_r, block_size=32, local_blocks=2, max_xor_blocks=mx, layer_idx=l_idx, num_layers=n_l
+            q_r, k_r, v_r, block_size=32, local_blocks=2, max_xor_blocks=mx, layer_idx=l_idx, num_layers=n_l, per_head=ph
         )
         o_ref.backward(do)
 
@@ -71,7 +72,7 @@ def test_autograd_parity() -> None:
         k_t = k_r.detach().clone().requires_grad_(True)
         v_t = v_r.detach().clone().requires_grad_(True)
         o_got = block_xor_cayley_attention(
-            q_t, k_t, v_t, block_size=32, local_blocks=2, max_xor_blocks=mx, layer_idx=l_idx, num_layers=n_l
+            q_t, k_t, v_t, block_size=32, local_blocks=2, max_xor_blocks=mx, layer_idx=l_idx, num_layers=n_l, per_head=ph
         )
         o_got.backward(do)
 

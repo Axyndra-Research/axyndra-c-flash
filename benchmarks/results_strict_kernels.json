@@ -1,0 +1,460 @@
+{
+  "run_id": "AXYNDRA-C-FLASH-STRICT-KERNELS-v020",
+  "gpu": "NVIDIA GeForce RTX 3090",
+  "pytorch": "2.13.0a0+9186a08b2c.nv26.07",
+  "triton": "3.7.1",
+  "deployed_graph_audit": {
+    "N4096_k6": {
+      "v010_legacy": {
+        "num_blocks": 128,
+        "n_bits": 7,
+        "local_blocks": 2,
+        "shifts_per_layer_count": [
+          6
+        ],
+        "unique_union_shifts": 6,
+        "per_layer_xor_gap_min": 0.0,
+        "per_layer_xor_gap_max": 0.0,
+        "union_xor_gap": 0.0,
+        "reachability_pct": {
+          "1": 6.96,
+          "2": 16.1,
+          "4": 40.32,
+          "6": 67.97,
+          "8": 90.36
+        },
+        "layers_for_full_reachability": 13
+      },
+      "static_fwht_opt": {
+        "num_blocks": 128,
+        "n_bits": 7,
+        "local_blocks": 2,
+        "shifts_per_layer_count": [
+          6
+        ],
+        "unique_union_shifts": 6,
+        "per_layer_xor_gap_min": 0.0,
+        "per_layer_xor_gap_max": 0.0,
+        "union_xor_gap": 0.0,
+        "reachability_pct": {
+          "1": 7.35,
+          "2": 17.24,
+          "4": 45.18,
+          "6": 74.81,
+          "8": 95.3
+        },
+        "layers_for_full_reachability": 11
+      },
+      "layer_complementary_8L": {
+        "num_blocks": 128,
+        "n_bits": 7,
+        "local_blocks": 2,
+        "shifts_per_layer_count": [
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6
+        ],
+        "unique_union_shifts": 48,
+        "per_layer_xor_gap_min": 0.0,
+        "per_layer_xor_gap_max": 0.0,
+        "union_xor_gap": 0.791667,
+        "reachability_pct": {
+          "1": 7.35,
+          "2": 30.03,
+          "4": 94.1,
+          "6": 99.88,
+          "8": 100.0
+        },
+        "layers_for_full_reachability": 7
+      }
+    },
+    "N4096_k8": {
+      "v010_legacy": {
+        "num_blocks": 128,
+        "n_bits": 7,
+        "local_blocks": 2,
+        "shifts_per_layer_count": [
+          8
+        ],
+        "unique_union_shifts": 8,
+        "per_layer_xor_gap_min": 0.25,
+        "per_layer_xor_gap_max": 0.25,
+        "union_xor_gap": 0.25,
+        "reachability_pct": {
+          "1": 8.13,
+          "2": 20.91,
+          "4": 59.39,
+          "6": 93.87,
+          "8": 99.89
+        },
+        "layers_for_full_reachability": 9
+      },
+      "static_fwht_opt": {
+        "num_blocks": 128,
+        "n_bits": 7,
+        "local_blocks": 2,
+        "shifts_per_layer_count": [
+          8
+        ],
+        "unique_union_shifts": 8,
+        "per_layer_xor_gap_min": 0.25,
+        "per_layer_xor_gap_max": 0.25,
+        "union_xor_gap": 0.25,
+        "reachability_pct": {
+          "1": 8.9,
+          "2": 23.01,
+          "4": 63.6,
+          "6": 95.94,
+          "8": 99.95
+        },
+        "layers_for_full_reachability": 9
+      },
+      "layer_complementary_8L": {
+        "num_blocks": 128,
+        "n_bits": 7,
+        "local_blocks": 2,
+        "shifts_per_layer_count": [
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8
+        ],
+        "unique_union_shifts": 63,
+        "per_layer_xor_gap_min": 0.0,
+        "per_layer_xor_gap_max": 0.25,
+        "union_xor_gap": 0.825397,
+        "reachability_pct": {
+          "1": 8.9,
+          "2": 44.0,
+          "4": 97.82,
+          "6": 99.82,
+          "8": 100.0
+        },
+        "layers_for_full_reachability": 8
+      }
+    },
+    "N16384_k14": {
+      "v010_legacy": {
+        "num_blocks": 512,
+        "n_bits": 9,
+        "local_blocks": 2,
+        "shifts_per_layer_count": [
+          14
+        ],
+        "unique_union_shifts": 14,
+        "per_layer_xor_gap_min": 0.142857,
+        "per_layer_xor_gap_max": 0.142857,
+        "union_xor_gap": 0.142857,
+        "reachability_pct": {
+          "1": 3.17,
+          "2": 10.5,
+          "4": 37.8,
+          "6": 81.98,
+          "8": 99.66
+        },
+        "layers_for_full_reachability": 9
+      },
+      "static_fwht_opt": {
+        "num_blocks": 512,
+        "n_bits": 9,
+        "local_blocks": 2,
+        "shifts_per_layer_count": [
+          14
+        ],
+        "unique_union_shifts": 14,
+        "per_layer_xor_gap_min": 0.285714,
+        "per_layer_xor_gap_max": 0.285714,
+        "union_xor_gap": 0.285714,
+        "reachability_pct": {
+          "1": 3.41,
+          "2": 13.75,
+          "4": 59.06,
+          "6": 96.62,
+          "8": 100.0
+        },
+        "layers_for_full_reachability": 8
+      },
+      "layer_complementary_8L": {
+        "num_blocks": 512,
+        "n_bits": 9,
+        "local_blocks": 2,
+        "shifts_per_layer_count": [
+          14,
+          14,
+          14,
+          14,
+          14,
+          14,
+          14,
+          14
+        ],
+        "unique_union_shifts": 112,
+        "per_layer_xor_gap_min": 0.285714,
+        "per_layer_xor_gap_max": 0.285714,
+        "union_xor_gap": 0.857143,
+        "reachability_pct": {
+          "1": 3.41,
+          "2": 26.14,
+          "4": 93.77,
+          "6": 99.12,
+          "8": 99.91
+        },
+        "layers_for_full_reachability": 9
+      }
+    },
+    "N65536_k14": {
+      "v010_legacy": {
+        "num_blocks": 2048,
+        "n_bits": 11,
+        "local_blocks": 2,
+        "shifts_per_layer_count": [
+          14
+        ],
+        "unique_union_shifts": 14,
+        "per_layer_xor_gap_min": 0.142857,
+        "per_layer_xor_gap_max": 0.142857,
+        "union_xor_gap": 0.142857,
+        "reachability_pct": {
+          "1": 0.81,
+          "2": 2.95,
+          "4": 13.64,
+          "6": 36.38,
+          "8": 69.47
+        },
+        "layers_for_full_reachability": 17
+      },
+      "static_fwht_opt": {
+        "num_blocks": 2048,
+        "n_bits": 11,
+        "local_blocks": 2,
+        "shifts_per_layer_count": [
+          14
+        ],
+        "unique_union_shifts": 14,
+        "per_layer_xor_gap_min": 0.285714,
+        "per_layer_xor_gap_max": 0.285714,
+        "union_xor_gap": 0.285714,
+        "reachability_pct": {
+          "1": 0.85,
+          "2": 3.53,
+          "4": 21.9,
+          "6": 62.89,
+          "8": 92.7
+        },
+        "layers_for_full_reachability": 13
+      },
+      "layer_complementary_8L": {
+        "num_blocks": 2048,
+        "n_bits": 11,
+        "local_blocks": 2,
+        "shifts_per_layer_count": [
+          14,
+          14,
+          14,
+          14,
+          14,
+          14,
+          14,
+          14
+        ],
+        "unique_union_shifts": 111,
+        "per_layer_xor_gap_min": 0.142857,
+        "per_layer_xor_gap_max": 0.285714,
+        "union_xor_gap": 0.792793,
+        "reachability_pct": {
+          "1": 0.85,
+          "2": 6.95,
+          "4": 75.42,
+          "6": 95.28,
+          "8": 98.62
+        },
+        "layers_for_full_reachability": 16
+      }
+    }
+  },
+  "kernel_fwd_bwd": {
+    "MHA_D64_H16": [
+      {
+        "N": 2048,
+        "max_keys": 256,
+        "flash2_forced_ms": 1.321,
+        "cflash_ms": 0.515,
+        "triton_bsub_ms": 0.556,
+        "triton_swa_ms": 0.39,
+        "speedup_vs_flash2": 2.57
+      },
+      {
+        "N": 4096,
+        "max_keys": 320,
+        "flash2_forced_ms": 4.506,
+        "cflash_ms": 0.899,
+        "triton_bsub_ms": 1.133,
+        "triton_swa_ms": 0.654,
+        "speedup_vs_flash2": 5.01
+      },
+      {
+        "N": 8192,
+        "max_keys": 384,
+        "flash2_forced_ms": 15.153,
+        "cflash_ms": 1.763,
+        "triton_bsub_ms": 2.251,
+        "triton_swa_ms": 1.312,
+        "speedup_vs_flash2": 8.6
+      },
+      {
+        "N": 16384,
+        "max_keys": 512,
+        "flash2_forced_ms": 57.634,
+        "cflash_ms": 4.176,
+        "triton_bsub_ms": 5.7,
+        "triton_swa_ms": 2.597,
+        "speedup_vs_flash2": 13.8
+      },
+      {
+        "N": 32768,
+        "max_keys": 512,
+        "flash2_forced_ms": 228.195,
+        "cflash_ms": 9.107,
+        "triton_bsub_ms": 12.528,
+        "triton_swa_ms": 5.153,
+        "speedup_vs_flash2": 25.06
+      },
+      {
+        "N": 65536,
+        "max_keys": 512,
+        "flash2_forced_ms": 918.252,
+        "cflash_ms": 18.347,
+        "triton_bsub_ms": 25.676,
+        "triton_swa_ms": 10.055,
+        "speedup_vs_flash2": 50.05
+      }
+    ],
+    "GQA_D128_Hq16_Hkv4": [
+      {
+        "N": 2048,
+        "max_keys": 256,
+        "flash2_forced_ms": 2.252,
+        "cflash_ms": 0.765,
+        "triton_bsub_ms": 1.013,
+        "triton_swa_ms": 0.636,
+        "speedup_vs_flash2": 2.94
+      },
+      {
+        "N": 4096,
+        "max_keys": 320,
+        "flash2_forced_ms": 8.215,
+        "cflash_ms": 1.754,
+        "triton_bsub_ms": 2.287,
+        "triton_swa_ms": 1.09,
+        "speedup_vs_flash2": 4.68
+      },
+      {
+        "N": 8192,
+        "max_keys": 384,
+        "flash2_forced_ms": 28.69,
+        "cflash_ms": 3.596,
+        "triton_bsub_ms": 4.867,
+        "triton_swa_ms": 2.278,
+        "speedup_vs_flash2": 7.98
+      },
+      {
+        "N": 16384,
+        "max_keys": 512,
+        "flash2_forced_ms": 113.388,
+        "cflash_ms": 8.799,
+        "triton_bsub_ms": 12.433,
+        "triton_swa_ms": 4.425,
+        "speedup_vs_flash2": 12.89
+      },
+      {
+        "N": 32768,
+        "max_keys": 512,
+        "flash2_forced_ms": 450.01,
+        "cflash_ms": 18.021,
+        "triton_bsub_ms": 25.438,
+        "triton_swa_ms": 8.755,
+        "speedup_vs_flash2": 24.97
+      },
+      {
+        "N": 65536,
+        "max_keys": 512,
+        "flash2_forced_ms": 1813.783,
+        "cflash_ms": 36.73,
+        "triton_bsub_ms": 51.686,
+        "triton_swa_ms": 17.451,
+        "speedup_vs_flash2": 49.38
+      }
+    ]
+  },
+  "kernel_fwd_only": {
+    "MHA_D64_H16": [
+      {
+        "N": 4096,
+        "max_keys": 320,
+        "flash2_forced_ms": 1.169,
+        "cflash_ms": 0.157,
+        "speedup_vs_flash2": 7.46
+      },
+      {
+        "N": 16384,
+        "max_keys": 512,
+        "flash2_forced_ms": 16.66,
+        "cflash_ms": 0.849,
+        "speedup_vs_flash2": 19.63
+      },
+      {
+        "N": 65536,
+        "max_keys": 512,
+        "flash2_forced_ms": 263.285,
+        "cflash_ms": 3.459,
+        "speedup_vs_flash2": 76.11
+      },
+      {
+        "N": 131072,
+        "max_keys": 512,
+        "flash2_forced_ms": 1059.644,
+        "cflash_ms": 7.708,
+        "speedup_vs_flash2": 137.48
+      }
+    ],
+    "GQA_D128_Hq16_Hkv4": [
+      {
+        "N": 4096,
+        "max_keys": 320,
+        "flash2_forced_ms": 2.496,
+        "cflash_ms": 0.301,
+        "speedup_vs_flash2": 8.29
+      },
+      {
+        "N": 16384,
+        "max_keys": 512,
+        "flash2_forced_ms": 33.817,
+        "cflash_ms": 1.715,
+        "speedup_vs_flash2": 19.72
+      },
+      {
+        "N": 65536,
+        "max_keys": 512,
+        "flash2_forced_ms": 563.691,
+        "cflash_ms": 7.565,
+        "speedup_vs_flash2": 74.52
+      },
+      {
+        "N": 131072,
+        "max_keys": 512,
+        "flash2_forced_ms": 2287.282,
+        "cflash_ms": 15.628,
+        "speedup_vs_flash2": 146.36
+      }
+    ]
+  }
+}

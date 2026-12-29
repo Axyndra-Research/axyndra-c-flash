@@ -18,37 +18,64 @@ import torch.nn.functional as F
 import triton
 import triton.language as tl
 
-from .generators import build_block_cayley_shifts, build_layer_complementary_shifts
+from .generators import (
+    build_block_cayley_shifts,
+    build_head_layer_covering_shifts,
+    build_layer_complementary_shifts,
+)
 
-_SHIFT_TENSOR_CACHE: dict[tuple[tuple[int, ...], torch.device], tuple[torch.Tensor, int]] = {}
+_SHIFT_TENSOR_CACHE: dict[tuple[object, torch.device], tuple[torch.Tensor, int, int]] = {}
 
 
 def _resolve_shifts(
     num_blocks: int,
     max_shifts: int,
     local_blocks: int,
-    shifts: tuple[int, ...] | list[int] | None,
+    num_heads: int,
+    shifts: tuple | list | None,
     layer_idx: int | None,
     num_layers: int | None,
-) -> tuple[int, ...]:
+    per_head: bool = False,
+) -> tuple:
+    """Resolve either 1D shared `(s0, ...)` or 2D per-head `((s00, ...), ...)` shift schedule."""
     if shifts is not None:
+        if len(shifts) > 0 and isinstance(shifts[0], (tuple, list)):
+            # 2D per-head shifts: [H_q][k] (must have uniform length k)
+            rows = tuple(tuple(int(s) for s in row if 0 < int(s) < num_blocks) for row in shifts)
+            assert len(rows) == num_heads, f"Per-head shifts must have length H_q={num_heads}, got {len(rows)}"
+            k_min = min(len(r) for r in rows)
+            return tuple(r[:k_min] for r in rows)
         return tuple(int(s) for s in shifts if 0 < int(s) < num_blocks)
     if max_shifts <= 0:
         return ()
+    if per_head and layer_idx is not None and num_layers is not None:
+        sched = build_head_layer_covering_shifts(
+            num_blocks, max_shifts, num_layers=num_layers, num_heads=num_heads, local_blocks=local_blocks
+        )
+        return sched[layer_idx % len(sched)]
     if layer_idx is not None and num_layers is not None and num_layers > 1:
         sched = build_layer_complementary_shifts(num_blocks, max_shifts, num_layers=num_layers, local_blocks=local_blocks)
         return sched[layer_idx % len(sched)]
     return build_block_cayley_shifts(num_blocks, max_shifts, local_blocks=local_blocks)
 
 
-def _get_shifts_tensor(shifts_tuple: tuple[int, ...], device: torch.device) -> tuple[torch.Tensor, int]:
-    key = (shifts_tuple, device)
+def _get_shifts_tensor(shifts_spec: tuple, device: torch.device) -> tuple[torch.Tensor, int, int]:
+    """Return `(shifts_tensor_int32, n_shifts, head_stride)` (`head_stride=0` for shared, `n_shifts` for per-head)."""
+    key = (shifts_spec, device)
     cached = _SHIFT_TENSOR_CACHE.get(key)
     if cached is None:
-        n_sh = len(shifts_tuple)
-        # Keep a non-empty 1-element dummy buffer when n_sh == 0 so Triton always gets a valid pointer.
-        t = torch.tensor(shifts_tuple if n_sh > 0 else (0,), dtype=torch.int32, device=device)
-        cached = (t, n_sh)
+        if len(shifts_spec) > 0 and isinstance(shifts_spec[0], tuple):
+            n_sh = len(shifts_spec[0])
+            if n_sh == 0:
+                t = torch.zeros(1, dtype=torch.int32, device=device)
+                cached = (t, 0, 0)
+            else:
+                t = torch.tensor(shifts_spec, dtype=torch.int32, device=device).contiguous()  # [H_q, n_sh]
+                cached = (t, n_sh, n_sh)
+        else:
+            n_sh = len(shifts_spec)
+            t = torch.tensor(shifts_spec if n_sh > 0 else (0,), dtype=torch.int32, device=device)
+            cached = (t, n_sh, 0)
         _SHIFT_TENSOR_CACHE[key] = cached
     return cached
 
@@ -61,7 +88,7 @@ def _bxor_fwd_kernel(
     s_vb, s_vh, s_vn, s_vd,
     s_ob, s_oh, s_on, s_od,
     s_lbh, s_ln,
-    H_Q, G_SIZE, N, sm_scale,
+    H_Q, G_SIZE, N, sm_scale, s_sh_h,
     N_SHIFTS: tl.constexpr,
     BLOCK: tl.constexpr,
     HEAD_DIM: tl.constexpr,
@@ -119,7 +146,7 @@ def _bxor_fwd_kernel(
 
     # 2) Zero-table causal Block-XOR-Cayley jumps: bk = bq ^ shift[p] (`bk < loc_start`)
     for p_idx in range(N_SHIFTS):
-        s = tl.load(SHIFTS + p_idx)
+        s = tl.load(SHIFTS + hq * s_sh_h + p_idx)
         bk = bq ^ s
         if bk < loc_start:
             offs_n = bk * BLOCK + offs_n0
@@ -151,7 +178,7 @@ def _bxor_bwd_dq_kernel(
     s_qb, s_qh, s_qn, s_qd,
     s_kb, s_kh, s_kn, s_kd,
     s_lbh, s_ln,
-    H_Q, G_SIZE, N, sm_scale,
+    H_Q, G_SIZE, N, sm_scale, s_sh_h,
     N_SHIFTS: tl.constexpr,
     BLOCK: tl.constexpr,
     HEAD_DIM: tl.constexpr,
@@ -209,7 +236,7 @@ def _bxor_bwd_dq_kernel(
         dq += tl.dot(ds, k)
 
     for p_idx in range(N_SHIFTS):
-        s = tl.load(SHIFTS + p_idx)
+        s = tl.load(SHIFTS + hq * s_sh_h + p_idx)
         bk = bq ^ s
         if bk < loc_start:
             offs_n = bk * BLOCK + offs_n0
@@ -236,7 +263,7 @@ def _bxor_bwd_dkv_kernel(
     s_qb, s_qh, s_qn, s_qd,
     s_kb, s_kh, s_kn, s_kd,
     s_lbh, s_ln,
-    H_Q, H_KV, G_SIZE, N, NB, sm_scale,
+    H_Q, H_KV, G_SIZE, N, NB, sm_scale, s_sh_h,
     N_SHIFTS: tl.constexpr,
     BLOCK: tl.constexpr,
     HEAD_DIM: tl.constexpr,
@@ -308,7 +335,7 @@ def _bxor_bwd_dkv_kernel(
 
         # 2) Self-transpose XOR-Cayley query blocks `bq = bk ^ shift[p]` with `bk + LOCAL_BLOCKS <= bq < NB`
         for p_idx in range(N_SHIFTS):
-            s = tl.load(SHIFTS + p_idx)
+            s = tl.load(SHIFTS + hq * s_sh_h + p_idx)
             bq = bk ^ s
             if (bq >= min_bq) and (bq < NB):
                 offs_m = bq * BLOCK + offs_m0
@@ -374,7 +401,7 @@ class BlockXORCayleyFlashAttn(torch.autograd.Function):
         even_n = (N % block_size) == 0
         scale = (1.0 / math.sqrt(D)) if sm_scale is None else float(sm_scale)
         resolved = shifts_tuple if shifts_tuple is not None else build_block_cayley_shifts(nb, max_xor_blocks, local_blocks=local_blocks)
-        shifts_t, n_shifts = _get_shifts_tensor(resolved, q.device)
+        shifts_t, n_shifts, s_sh_h = _get_shifts_tensor(resolved, q.device)
 
         o = torch.empty_like(q)
         lse = torch.empty((B * H_q, N), dtype=torch.float32, device=q.device)
@@ -386,19 +413,19 @@ class BlockXORCayleyFlashAttn(torch.autograd.Function):
             v.stride(0), v.stride(1), v.stride(2), v.stride(3),
             o.stride(0), o.stride(1), o.stride(2), o.stride(3),
             lse.stride(0), lse.stride(1),
-            H_q, g_size, N, scale,
+            H_q, g_size, N, scale, s_sh_h,
             N_SHIFTS=n_shifts,
             BLOCK=block_size, HEAD_DIM=D, LOCAL_BLOCKS=local_blocks, EVEN_N=even_n,
             num_warps=4, num_stages=2,
         )
         ctx.save_for_backward(q, k, v, o, lse, shifts_t)
-        ctx.meta = (B, H_q, H_kv, g_size, N, nb, D, block_size, local_blocks, n_shifts, even_n, scale)
+        ctx.meta = (B, H_q, H_kv, g_size, N, nb, D, block_size, local_blocks, n_shifts, s_sh_h, even_n, scale)
         return o
 
     @staticmethod
     def backward(ctx, do: torch.Tensor):
         q, k, v, o, lse, shifts_t = ctx.saved_tensors
-        B, H_q, H_kv, g_size, N, nb, D, block_size, local_blocks, n_shifts, even_n, scale = ctx.meta
+        B, H_q, H_kv, g_size, N, nb, D, block_size, local_blocks, n_shifts, s_sh_h, even_n, scale = ctx.meta
         do = do.to(q.dtype).contiguous()
         delta = (o.float() * do.float()).sum(dim=-1).view(B * H_q, N).contiguous()
         dq = torch.empty_like(q)
@@ -410,7 +437,7 @@ class BlockXORCayleyFlashAttn(torch.autograd.Function):
             q.stride(0), q.stride(1), q.stride(2), q.stride(3),
             k.stride(0), k.stride(1), k.stride(2), k.stride(3),
             lse.stride(0), lse.stride(1),
-            H_q, g_size, N, scale,
+            H_q, g_size, N, scale, s_sh_h,
             N_SHIFTS=n_shifts,
             BLOCK=block_size, HEAD_DIM=D, LOCAL_BLOCKS=local_blocks, EVEN_N=even_n,
             num_warps=4, num_stages=2,
@@ -420,7 +447,7 @@ class BlockXORCayleyFlashAttn(torch.autograd.Function):
             q.stride(0), q.stride(1), q.stride(2), q.stride(3),
             k.stride(0), k.stride(1), k.stride(2), k.stride(3),
             lse.stride(0), lse.stride(1),
-            H_q, H_kv, g_size, N, nb, scale,
+            H_q, H_kv, g_size, N, nb, scale, s_sh_h,
             N_SHIFTS=n_shifts,
             BLOCK=block_size, HEAD_DIM=D, LOCAL_BLOCKS=local_blocks, EVEN_N=even_n,
             num_warps=4, num_stages=2,
@@ -436,15 +463,15 @@ def block_xor_cayley_attention(
     local_blocks: int = 2,
     max_xor_blocks: int = 14,
     sm_scale: float | None = None,
-    shifts: tuple[int, ...] | list[int] | None = None,
+    shifts: tuple | list | None = None,
     layer_idx: int | None = None,
     num_layers: int | None = None,
+    per_head: bool = False,
 ) -> torch.Tensor:
     """Drop-in Zero-Table Tensor-Core Block-XOR-Cayley FlashAttention (`[B, H, N, D]`).
 
-    Pass `layer_idx` and `num_layers` to enable Layer-Dependent Complementary Cayley Generators
-    (maximizing multi-layer causal reachability at zero extra FLOPs and 0 MB tables), or pass
-    an explicit `shifts` sequence.
+    Pass `layer_idx` and `num_layers` (with `per_head=True` for Head x Layer Covering HLC-C-Flash!)
+    to achieve 100% direct 1-hop causal coverage across the stack at zero extra FLOPs and 0 MB tables.
     """
     if q.is_cuda and torch.is_autocast_enabled("cuda"):
         amp_dt = torch.get_autocast_dtype("cuda")
@@ -456,7 +483,7 @@ def block_xor_cayley_attention(
             if v.dtype != amp_dt:
                 v = v.to(amp_dt)
     nb = (q.shape[2] + block_size - 1) // block_size
-    resolved = _resolve_shifts(nb, max_xor_blocks, local_blocks, shifts, layer_idx, num_layers)
+    resolved = _resolve_shifts(nb, max_xor_blocks, local_blocks, q.shape[1], shifts, layer_idx, num_layers, per_head=per_head)
     return BlockXORCayleyFlashAttn.apply(q, k, v, block_size, local_blocks, max_xor_blocks, sm_scale, resolved)
 
 
@@ -468,11 +495,12 @@ def reference_block_xor_cayley_attention(
     local_blocks: int = 2,
     max_xor_blocks: int = 14,
     sm_scale: float | None = None,
-    shifts: tuple[int, ...] | list[int] | None = None,
+    shifts: tuple | list | None = None,
     layer_idx: int | None = None,
     num_layers: int | None = None,
+    per_head: bool = False,
 ) -> torch.Tensor:
-    """Exact PyTorch reference implementation for unit testing and parity verification (supports GQA & arbitrary N)."""
+    """Exact PyTorch reference implementation for unit testing and parity verification (supports GQA, per-head & arbitrary N)."""
     B, H_q, N, D = q.shape
     H_kv = k.shape[1]
     g_size = H_q // H_kv
@@ -482,26 +510,47 @@ def reference_block_xor_cayley_attention(
     else:
         k_exp, v_exp = k, v
     nb = (N + block_size - 1) // block_size
-    resolved = _resolve_shifts(nb, max_xor_blocks, local_blocks, shifts, layer_idx, num_layers)
-    mask = torch.zeros((N, N), dtype=torch.bool, device=q.device)
-    for bq in range(nb):
-        q0, q1 = bq * block_size, min(N, (bq + 1) * block_size)
-        ls = max(0, bq - local_blocks + 1)
-        for bk in range(ls, bq + 1):
-            k0, k1 = bk * block_size, min(N, (bk + 1) * block_size)
-            if bk == bq:
-                sz = q1 - q0
-                mask[q0:q1, k0:k1] = torch.tril(torch.ones((sz, sz), dtype=torch.bool, device=q.device))
-            else:
-                mask[q0:q1, k0:k1] = True
-        for s in resolved:
-            bk = bq ^ s
-            if bk < ls:
-                k0, k1 = bk * block_size, min(N, (bk + 1) * block_size)
-                mask[q0:q1, k0:k1] = True
+    resolved = _resolve_shifts(nb, max_xor_blocks, local_blocks, H_q, shifts, layer_idx, num_layers, per_head=per_head)
+    is_per_head = len(resolved) > 0 and isinstance(resolved[0], tuple)
     scale = (1.0 / math.sqrt(D)) if sm_scale is None else float(sm_scale)
     scores = torch.matmul(q.float(), k_exp.float().transpose(-2, -1)) * scale
-    scores = scores.masked_fill(~mask.view(1, 1, N, N), float("-inf"))
+    if not is_per_head:
+        mask = torch.zeros((N, N), dtype=torch.bool, device=q.device)
+        for bq in range(nb):
+            q0, q1 = bq * block_size, min(N, (bq + 1) * block_size)
+            ls = max(0, bq - local_blocks + 1)
+            for bk in range(ls, bq + 1):
+                k0, k1 = bk * block_size, min(N, (bk + 1) * block_size)
+                if bk == bq:
+                    sz = q1 - q0
+                    mask[q0:q1, k0:k1] = torch.tril(torch.ones((sz, sz), dtype=torch.bool, device=q.device))
+                else:
+                    mask[q0:q1, k0:k1] = True
+            for s in resolved:
+                bk = bq ^ s
+                if bk < ls:
+                    k0, k1 = bk * block_size, min(N, (bk + 1) * block_size)
+                    mask[q0:q1, k0:k1] = True
+        scores = scores.masked_fill(~mask.view(1, 1, N, N), float("-inf"))
+    else:
+        mask = torch.zeros((H_q, N, N), dtype=torch.bool, device=q.device)
+        for h in range(H_q):
+            for bq in range(nb):
+                q0, q1 = bq * block_size, min(N, (bq + 1) * block_size)
+                ls = max(0, bq - local_blocks + 1)
+                for bk in range(ls, bq + 1):
+                    k0, k1 = bk * block_size, min(N, (bk + 1) * block_size)
+                    if bk == bq:
+                        sz = q1 - q0
+                        mask[h, q0:q1, k0:k1] = torch.tril(torch.ones((sz, sz), dtype=torch.bool, device=q.device))
+                    else:
+                        mask[h, q0:q1, k0:k1] = True
+                for s in resolved[h]:
+                    bk = bq ^ s
+                    if bk < ls:
+                        k0, k1 = bk * block_size, min(N, (bk + 1) * block_size)
+                        mask[h, q0:q1, k0:k1] = True
+        scores = scores.masked_fill(~mask.unsqueeze(0), float("-inf"))
     probs = F.softmax(scores, dim=-1).to(v.dtype)
     return torch.matmul(probs, v_exp)
 
@@ -516,7 +565,8 @@ class BlockXORCayleyAttention(nn.Module):
         max_xor_blocks: int = 14,
         layer_idx: int | None = None,
         num_layers: int | None = None,
-        shifts: tuple[int, ...] | list[int] | None = None,
+        per_head: bool = False,
+        shifts: tuple | list | None = None,
     ):
         super().__init__()
         self.block_size = block_size
@@ -524,7 +574,8 @@ class BlockXORCayleyAttention(nn.Module):
         self.max_xor_blocks = max_xor_blocks
         self.layer_idx = layer_idx
         self.num_layers = num_layers
-        self.shifts = tuple(shifts) if shifts is not None else None
+        self.per_head = per_head
+        self.shifts = shifts
 
     def forward(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
         return block_xor_cayley_attention(
@@ -535,4 +586,5 @@ class BlockXORCayleyAttention(nn.Module):
             shifts=self.shifts,
             layer_idx=self.layer_idx,
             num_layers=self.num_layers,
+            per_head=self.per_head,
         )
