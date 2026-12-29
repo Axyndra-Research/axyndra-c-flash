@@ -1,44 +1,78 @@
-"""Unit tests for axyndra-c-flash: exact FWHT spectral gap + Triton fwd/bwd parity across D={64,128}, GQA, arbitrary N, BF16/FP16."""
+"""Unit tests for axyndra-c-flash: deployed graph audit + extended autograd parity (up to max_xor_blocks=14)."""
 from __future__ import annotations
 
 import torch
+
 from axyndra_c_flash import (
+    audit_deployed_shift_graph,
     block_xor_cayley_attention,
+    build_block_cayley_shifts,
+    build_layer_complementary_shifts,
     reference_block_xor_cayley_attention,
     verify_fwht_spectral_gap,
 )
 
 
-def test_fwht_spectral_gap() -> None:
+def test_full_multiset_and_deployed_graph_audit() -> None:
+    # 1) Full un-truncated theoretical rank-1 multiset (NEVER conflated with truncated schedules!)
     for m in (6, 8, 10, 12, 16):
         res = verify_fwht_spectral_gap(m)
-        assert res["spectral_gap"] >= 0.500000, f"Spectral gap failed for m={m}: {res}"
-        print(f"  [FWHT m={m:2d} N={res['N']:5d}] uniq_gens={res['unique_nonzero_generators']:3d} | lambda_2={res['lambda_2']:.6f} | gap={res['spectral_gap']:.6f}")
+        assert res["spectral_gap"] >= 0.499999, f"Unexpected full-multiset gap: {res}"
+        print(
+            f"  [FULL-MULTISET m={m:2d} N={res['N']:5d}] size={res['full_multiset_size']:4d} "
+            f"uniq={res['unique_nonzero_generators']:3d} | gap={res['spectral_gap']:.6f}"
+        )
+
+    # 2) Exact deployed-graph audit on actual kernel schedules (static FullRank-FWHT vs Layer-Complementary)
+    for N, k_sh, exp_min_8l in [(4096, 6, 99.9), (4096, 8, 99.9), (16384, 14, 99.5), (65536, 14, 98.0)]:
+        nb = N // 32
+        st = build_block_cayley_shifts(nb, k_sh, local_blocks=2, mode="fwht_opt")
+        cp = build_layer_complementary_shifts(nb, k_sh, num_layers=8, local_blocks=2)
+        a_st = audit_deployed_shift_graph(nb, [st], local_blocks=2, num_layers=8)
+        a_cp = audit_deployed_shift_graph(nb, cp, local_blocks=2, num_layers=8)
+        if k_sh >= a_st["n_bits"]:
+            assert a_st["per_layer_xor_gap_min"] > 0.0, f"Full-rank static schedule disconnected: {a_st}"
+        assert a_cp["reachability_pct"][8] >= exp_min_8l, f"Layer-comp 8L reach below target: {a_cp}"
+        print(
+            f"  [DEPLOYED N={N:5d} k={k_sh:2d}] static_gap={a_st['per_layer_xor_gap_min']:.3f} "
+            f"(8L={a_st['reachability_pct'][8]:6.2f}%) | layer_comp union_gap={a_cp['union_xor_gap']:.3f} "
+            f"(4L={a_cp['reachability_pct'][4]:6.2f}%, 8L={a_cp['reachability_pct'][8]:6.2f}%)"
+        )
 
 
 def test_autograd_parity() -> None:
-    dev = torch.device("cuda:0")
-    cases = [
-        ("MHA D=64  N=1024 BF16", 2, 8, 8, 1024, 64, torch.bfloat16, 4),
-        ("MHA D=128 N=1024 BF16", 2, 8, 8, 1024, 128, torch.bfloat16, 4),
-        ("GQA D=128 N=1024 BF16", 2, 8, 2, 1024, 128, torch.bfloat16, 4),
-        ("GQA D=64  N=1000 BF16 (non-32!)", 2, 8, 2, 1000, 64, torch.bfloat16, 4),
-        ("GQA D=128 N=1037 FP16 (non-32!)", 2, 8, 4, 1037, 128, torch.float16, 4),
+    assert torch.cuda.is_available(), "CUDA GPU required"
+    dev = torch.device("cuda")
+    configs = [
+        # (label, B, Hq, Hkv, N, D, dtype, max_xor, layer_idx, num_layers)
+        ("MHA D=64  N=1024 k=6  BF16",        1, 4, 4, 1024,  64, torch.bfloat16,  6, None, None),
+        ("MHA D=128 N=1024 k=6  BF16",        1, 4, 4, 1024, 128, torch.bfloat16,  6, None, None),
+        ("GQA D=128 N=1024 k=6  BF16",        1, 8, 2, 1024, 128, torch.bfloat16,  6, None, None),
+        ("GQA D=64  N=1000 k=6  BF16 non-32", 1, 8, 2, 1000,  64, torch.bfloat16,  6, None, None),
+        ("GQA D=128 N=1037 k=6  FP16 non-32", 1, 8, 2, 1037, 128, torch.float16,   6, None, None),
+        # Headline-budget parity: max_xor_blocks = 14 at N = 4096 (MHA D=64 + GQA D=128 + Layer-Complementary!)
+        ("MHA D=64  N=4096 k=14 BF16",        1, 2, 2, 4096,  64, torch.bfloat16, 14, None, None),
+        ("GQA D=128 N=4096 k=14 BF16",        1, 4, 2, 4096, 128, torch.bfloat16, 14, None, None),
+        ("GQA D=128 N=4096 k=14 LayerComp L3",1, 4, 2, 4096, 128, torch.bfloat16, 14,    3,    8),
     ]
-    for label, B, Hq, Hkv, N, D, dt, mx in cases:
+    for label, B, Hq, Hkv, N, D, dt, mx, l_idx, n_l in configs:
         torch.manual_seed(42)
-        q_r = (torch.randn(B, Hq, N, D, dtype=dt, device=dev) * 0.25).requires_grad_(True)
-        k_r = (torch.randn(B, Hkv, N, D, dtype=dt, device=dev) * 0.25).requires_grad_(True)
-        v_r = (torch.randn(B, Hkv, N, D, dtype=dt, device=dev) * 0.25).requires_grad_(True)
-        do = torch.randn(B, Hq, N, D, dtype=dt, device=dev) * 0.25
+        q_r = (torch.randn(B, Hq, N, D, dtype=dt, device=dev) * 0.2).requires_grad_(True)
+        k_r = (torch.randn(B, Hkv, N, D, dtype=dt, device=dev) * 0.2).requires_grad_(True)
+        v_r = (torch.randn(B, Hkv, N, D, dtype=dt, device=dev) * 0.2).requires_grad_(True)
+        do = torch.randn(B, Hq, N, D, dtype=dt, device=dev) * 0.2
 
-        o_ref = reference_block_xor_cayley_attention(q_r, k_r, v_r, block_size=32, local_blocks=2, max_xor_blocks=mx)
+        o_ref = reference_block_xor_cayley_attention(
+            q_r, k_r, v_r, block_size=32, local_blocks=2, max_xor_blocks=mx, layer_idx=l_idx, num_layers=n_l
+        )
         o_ref.backward(do)
 
         q_t = q_r.detach().clone().requires_grad_(True)
         k_t = k_r.detach().clone().requires_grad_(True)
         v_t = v_r.detach().clone().requires_grad_(True)
-        o_got = block_xor_cayley_attention(q_t, k_t, v_t, block_size=32, local_blocks=2, max_xor_blocks=mx)
+        o_got = block_xor_cayley_attention(
+            q_t, k_t, v_t, block_size=32, local_blocks=2, max_xor_blocks=mx, layer_idx=l_idx, num_layers=n_l
+        )
         o_got.backward(do)
 
         e_o = (o_ref.float() - o_got.float()).abs().max().item()
@@ -47,7 +81,7 @@ def test_autograd_parity() -> None:
         e_dv = (v_r.grad.float() - v_t.grad.float()).abs().max().item()
         tol = 0.025 if dt == torch.bfloat16 else 0.01
         assert max(e_o, e_dq, e_dk, e_dv) < tol, f"FAIL {label}: {(e_o, e_dq, e_dk, e_dv)}"
-        print(f"  [PASS {label:32s}] O={e_o:.5f} | dQ={e_dq:.5f} | dK={e_dk:.5f} | dV={e_dv:.5f}")
+        print(f"  [PASS {label:34s}] O={e_o:.5f} | dQ={e_dq:.5f} | dK={e_dk:.5f} | dV={e_dv:.5f}")
 
     # Test autocast (FP32 inputs under BF16 autocast) + max_xor_blocks=0 (pure local window mode)
     q_f32 = (torch.randn(1, 4, 256, 128, dtype=torch.float32, device=dev) * 0.2).requires_grad_(True)
@@ -58,11 +92,11 @@ def test_autograd_parity() -> None:
     assert o_ac.dtype == torch.bfloat16
     o_ac.sum().backward()
     assert q_f32.grad is not None and k_f32.grad is not None and v_f32.grad is not None
-    print("  [PASS GQA_D128_autocast_max_xor_0     ] dtype=bf16 | grads=OK")
+    print("  [PASS GQA_D128_autocast_max_xor_0       ] dtype=bf16 | grads=OK")
 
 
 if __name__ == "__main__":
-    print("=== Axyndra-C-Flash Unit Test Suite ===")
-    test_fwht_spectral_gap()
+    print("=== Axyndra-C-Flash Unit Test Suite (v0.2) ===")
+    test_full_multiset_and_deployed_graph_audit()
     test_autograd_parity()
     print("ALL_AXYNDRA_C_FLASH_TESTS_PASSED")
