@@ -271,16 +271,14 @@ def main():
     val_4k = [sample_1hop_distractor(16, 4096, 64, n_keys, n_vals, n_dist, ev_g, dev, split="unseen") for _ in range(4)]
 
     arms = [
+        # Unconfounded sweep at the verified adaptive-sink sweet spot (delta_0 = 0.0) on parity-balanced 3529a35 pools!
         # (label, qk_norm, temp_init, sink_init, adaptive_sink, beta_init)
-        ("std_noQK",              False, None, None, False, None),
-        ("noQK_adapt_d0",         False, None,  0.0, True,  None),
-        ("noQK_adapt_d2",         False, None,  2.0, True,  None),
-        ("noQK_adapt_d4",         False, None,  4.0, True,  None),
-        ("noQK_fixed_sk6",        False, None,  6.0, False, None),
-        ("noQK_adapt_d2_temp2",   False,  2.0,  2.0, True,  None),
-        ("noQK_adapt_d2_beta_m2", False, None,  2.0, True,  -2.0),
-        ("qkn_temp1.5_adapt_d2",  True,   1.5,  2.0, True,  None),
-        ("qkn_temp2.0_adapt_d2",  True,   2.0,  2.0, True,  None),
+        ("qkn_temp1.5_adapt_d0",  True,   1.5,  0.0, True,  None),
+        ("qkn_temp2.0_adapt_d0",  True,   2.0,  0.0, True,  None),
+        ("qkn_temp3.0_adapt_d0",  True,   3.0,  0.0, True,  None),
+        ("noQK_adapt_d0_beta_m2", False, None,  0.0, True,  -2.0),
+        ("noQK_adapt_dm1",        False, None, -1.0, True,  None),
+        ("noQK_adapt_d0_temp1.5", False,  1.5,  0.0, True,  None),
     ]
 
     print(f"=== ADAPTIVE QUIET-HLC + TEMPERATURE + 7-METRIC DIAGNOSTICS on {gpu} (1K k=4 -> 4K k={args.k4k}, 256 active distractors, 0.000% leak) ===", flush=True)

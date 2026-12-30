@@ -1,0 +1,770 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4090",
+  "partition": "parity_balanced_50_50_zero_overlap",
+  "active_distractors": 256,
+  "arms": {
+    "Unnorm_adapt_d0.0": {
+      "q_norm": false,
+      "k_norm": false,
+      "sink_init": 0.0,
+      "adaptive_sink": true,
+      "1K": {
+        "splits": {
+          "train": 60.61,
+          "unseen": 62.37,
+          "all": 62.76
+        },
+        "final_loss": 1.9144,
+        "steps_run": 400,
+        "history": [
+          {
+            "step": 150,
+            "loss": 4.6541,
+            "unseen": 16.67
+          },
+          {
+            "step": 300,
+            "loss": 2.0964,
+            "unseen": 59.83
+          },
+          {
+            "step": 400,
+            "loss": 1.9144,
+            "unseen": 62.37
+          }
+        ]
+      },
+      "4K": {
+        "splits": {
+          "train": 99.8,
+          "unseen": 99.8,
+          "all": 99.71
+        },
+        "final_loss": 0.0087,
+        "steps_run": 900,
+        "history": [
+          {
+            "step": 150,
+            "loss": 4.5253,
+            "unseen": 18.87
+          },
+          {
+            "step": 300,
+            "loss": 4.2343,
+            "unseen": 22.29
+          },
+          {
+            "step": 450,
+            "loss": 0.7318,
+            "unseen": 84.45
+          },
+          {
+            "step": 600,
+            "loss": 0.0449,
+            "unseen": 98.54
+          },
+          {
+            "step": 750,
+            "loss": 0.0155,
+            "unseen": 99.61
+          },
+          {
+            "step": 900,
+            "loss": 0.0087,
+            "unseen": 99.8
+          }
+        ],
+        "extrap_8K_3splits": {
+          "train": 83.33,
+          "unseen": 84.64,
+          "all": 83.07
+        },
+        "diagnostics": {
+          "matching_mean": {
+            "s_star": 7.1189,
+            "max_d": 7.4743,
+            "margin": -2.0665,
+            "p_star": 0.2362,
+            "p_sink": 0.4744,
+            "ent": 1.1089,
+            "out_norm": 8.1426
+          },
+          "matching_best_head_per_query": {
+            "s_star": 17.3124,
+            "margin": 2.1331,
+            "p_star": 0.6424
+          },
+          "non_matching_mean": {
+            "max_d": 6.9976,
+            "p_sink": 0.5666,
+            "ent": 0.9916,
+            "out_norm": 5.7623
+          },
+          "q_norm_query": 12.0394,
+          "k_norm_stored": 14.2961,
+          "k_norm_distractor": 13.761,
+          "k_norm_ratio": 1.0389
+        }
+      },
+      "16K": {
+        "splits": {
+          "train": 97.61,
+          "unseen": 97.27,
+          "all": 97.31
+        },
+        "final_loss": 0.1672,
+        "steps_run": 1000,
+        "history": [
+          {
+            "step": 150,
+            "loss": 0.4633,
+            "unseen": 90.04
+          },
+          {
+            "step": 300,
+            "loss": 0.4031,
+            "unseen": 93.46
+          },
+          {
+            "step": 450,
+            "loss": 0.3672,
+            "unseen": 94.29
+          },
+          {
+            "step": 600,
+            "loss": 0.2855,
+            "unseen": 95.65
+          },
+          {
+            "step": 750,
+            "loss": 0.2281,
+            "unseen": 96.39
+          },
+          {
+            "step": 900,
+            "loss": 0.2574,
+            "unseen": 97.07
+          },
+          {
+            "step": 1000,
+            "loss": 0.1672,
+            "unseen": 97.27
+          }
+        ]
+      },
+      "elapsed_s": 796.7
+    },
+    "Unnorm_adapt_d0.4": {
+      "q_norm": false,
+      "k_norm": false,
+      "sink_init": 0.4,
+      "adaptive_sink": true,
+      "1K": {
+        "splits": {
+          "train": 59.18,
+          "unseen": 59.7,
+          "all": 60.94
+        },
+        "final_loss": 2.061,
+        "steps_run": 400,
+        "history": [
+          {
+            "step": 150,
+            "loss": 4.679,
+            "unseen": 16.28
+          },
+          {
+            "step": 300,
+            "loss": 2.2407,
+            "unseen": 56.84
+          },
+          {
+            "step": 400,
+            "loss": 2.061,
+            "unseen": 59.7
+          }
+        ]
+      },
+      "4K": {
+        "splits": {
+          "train": 98.75,
+          "unseen": 98.46,
+          "all": 98.73
+        },
+        "final_loss": 0.0683,
+        "steps_run": 900,
+        "history": [
+          {
+            "step": 150,
+            "loss": 4.5567,
+            "unseen": 18.8
+          },
+          {
+            "step": 300,
+            "loss": 4.3829,
+            "unseen": 20.61
+          },
+          {
+            "step": 450,
+            "loss": 4.2101,
+            "unseen": 21.41
+          },
+          {
+            "step": 600,
+            "loss": 3.6819,
+            "unseen": 28.42
+          },
+          {
+            "step": 750,
+            "loss": 1.0644,
+            "unseen": 73.49
+          },
+          {
+            "step": 900,
+            "loss": 0.0683,
+            "unseen": 98.46
+          }
+        ],
+        "extrap_8K_3splits": {
+          "train": 72.14,
+          "unseen": 70.31,
+          "all": 70.7
+        },
+        "diagnostics": {
+          "matching_mean": {
+            "s_star": 4.6178,
+            "max_d": 6.7083,
+            "margin": -3.9549,
+            "p_star": 0.1142,
+            "p_sink": 0.4055,
+            "ent": 1.8498,
+            "out_norm": 7.1833
+          },
+          "matching_best_head_per_query": {
+            "s_star": 10.7786,
+            "margin": -0.445,
+            "p_star": 0.3323
+          },
+          "non_matching_mean": {
+            "max_d": 5.9539,
+            "p_sink": 0.5065,
+            "ent": 1.6324,
+            "out_norm": 5.2305
+          },
+          "q_norm_query": 11.5781,
+          "k_norm_stored": 12.7725,
+          "k_norm_distractor": 12.1395,
+          "k_norm_ratio": 1.0521
+        }
+      },
+      "16K": {
+        "splits": {
+          "train": 99.27,
+          "unseen": 99.17,
+          "all": 99.37
+        },
+        "final_loss": 0.005,
+        "steps_run": 1000,
+        "history": [
+          {
+            "step": 150,
+            "loss": 0.4796,
+            "unseen": 92.92
+          },
+          {
+            "step": 300,
+            "loss": 0.3848,
+            "unseen": 93.7
+          },
+          {
+            "step": 450,
+            "loss": 0.1257,
+            "unseen": 96.48
+          },
+          {
+            "step": 600,
+            "loss": 0.1257,
+            "unseen": 97.71
+          },
+          {
+            "step": 750,
+            "loss": 0.0535,
+            "unseen": 98.97
+          },
+          {
+            "step": 900,
+            "loss": 0.0268,
+            "unseen": 99.17
+          },
+          {
+            "step": 1000,
+            "loss": 0.005,
+            "unseen": 99.17
+          }
+        ]
+      },
+      "elapsed_s": 792.4
+    },
+    "Unnorm_nosink": {
+      "q_norm": false,
+      "k_norm": false,
+      "sink_init": null,
+      "adaptive_sink": false,
+      "1K": {
+        "splits": {
+          "train": 47.07,
+          "unseen": 47.59,
+          "all": 49.28
+        },
+        "final_loss": 2.5018,
+        "steps_run": 400,
+        "history": [
+          {
+            "step": 150,
+            "loss": 4.5822,
+            "unseen": 18.42
+          },
+          {
+            "step": 300,
+            "loss": 3.1427,
+            "unseen": 37.83
+          },
+          {
+            "step": 400,
+            "loss": 2.5018,
+            "unseen": 47.59
+          }
+        ]
+      },
+      "4K": {
+        "splits": {
+          "train": 99.98,
+          "unseen": 99.9,
+          "all": 99.9
+        },
+        "final_loss": 0.0063,
+        "steps_run": 900,
+        "history": [
+          {
+            "step": 150,
+            "loss": 0.2927,
+            "unseen": 94.38
+          },
+          {
+            "step": 300,
+            "loss": 0.1346,
+            "unseen": 97.61
+          },
+          {
+            "step": 450,
+            "loss": 0.0741,
+            "unseen": 98.73
+          },
+          {
+            "step": 600,
+            "loss": 0.0547,
+            "unseen": 99.22
+          },
+          {
+            "step": 750,
+            "loss": 0.0103,
+            "unseen": 99.8
+          },
+          {
+            "step": 900,
+            "loss": 0.0063,
+            "unseen": 99.9
+          }
+        ],
+        "extrap_8K_3splits": {
+          "train": 90.43,
+          "unseen": 91.08,
+          "all": 92.58
+        },
+        "diagnostics": {
+          "matching_mean": {
+            "s_star": 20.1074,
+            "max_d": 24.0872,
+            "margin": -5.9435,
+            "p_star": 0.1827,
+            "p_sink": 0.0,
+            "ent": 2.9291,
+            "out_norm": 13.6522
+          },
+          "matching_best_head_per_query": {
+            "s_star": 39.3581,
+            "margin": -0.1187,
+            "p_star": 0.4388
+          },
+          "non_matching_mean": {
+            "max_d": 22.9094,
+            "p_sink": 0.0,
+            "ent": 2.5859,
+            "out_norm": 11.2005
+          },
+          "q_norm_query": 12.9501,
+          "k_norm_stored": 16.6919,
+          "k_norm_distractor": 15.2666,
+          "k_norm_ratio": 1.0934
+        }
+      },
+      "16K": {
+        "splits": {
+          "train": 99.12,
+          "unseen": 98.63,
+          "all": 98.34
+        },
+        "final_loss": 0.0882,
+        "steps_run": 1000,
+        "history": [
+          {
+            "step": 150,
+            "loss": 0.3295,
+            "unseen": 94.68
+          },
+          {
+            "step": 300,
+            "loss": 0.2918,
+            "unseen": 95.56
+          },
+          {
+            "step": 450,
+            "loss": 0.1709,
+            "unseen": 96.24
+          },
+          {
+            "step": 600,
+            "loss": 0.2412,
+            "unseen": 96.68
+          },
+          {
+            "step": 750,
+            "loss": 0.1506,
+            "unseen": 98.24
+          },
+          {
+            "step": 900,
+            "loss": 0.0741,
+            "unseen": 98.58
+          },
+          {
+            "step": 1000,
+            "loss": 0.0882,
+            "unseen": 98.63
+          }
+        ]
+      },
+      "elapsed_s": 792.3
+    },
+    "Qonly_norm_adapt_d0.0": {
+      "q_norm": true,
+      "k_norm": false,
+      "sink_init": 0.0,
+      "adaptive_sink": true,
+      "1K": {
+        "splits": {
+          "train": 94.99,
+          "unseen": 95.9,
+          "all": 96.09
+        },
+        "final_loss": 0.2087,
+        "steps_run": 400,
+        "history": [
+          {
+            "step": 150,
+            "loss": 4.1092,
+            "unseen": 20.38
+          },
+          {
+            "step": 300,
+            "loss": 1.7565,
+            "unseen": 61.07
+          },
+          {
+            "step": 400,
+            "loss": 0.2087,
+            "unseen": 95.9
+          }
+        ]
+      },
+      "4K": {
+        "splits": {
+          "train": 99.83,
+          "unseen": 99.9,
+          "all": 99.98
+        },
+        "final_loss": 0.0122,
+        "steps_run": 750,
+        "history": [
+          {
+            "step": 150,
+            "loss": 0.1268,
+            "unseen": 96.88
+          },
+          {
+            "step": 300,
+            "loss": 0.0915,
+            "unseen": 98.41
+          },
+          {
+            "step": 450,
+            "loss": 0.0416,
+            "unseen": 99.1
+          },
+          {
+            "step": 600,
+            "loss": 0.0125,
+            "unseen": 99.58
+          },
+          {
+            "step": 750,
+            "loss": 0.0122,
+            "unseen": 99.9
+          }
+        ],
+        "extrap_8K_3splits": {
+          "train": 85.74,
+          "unseen": 87.89,
+          "all": 89.26
+        },
+        "diagnostics": {
+          "matching_mean": {
+            "s_star": 2.0203,
+            "max_d": 2.1256,
+            "margin": -2.382,
+            "p_star": 0.2104,
+            "p_sink": 0.6138,
+            "ent": 0.6324,
+            "out_norm": 7.4113
+          },
+          "matching_best_head_per_query": {
+            "s_star": 9.0906,
+            "margin": 1.4753,
+            "p_star": 0.6
+          },
+          "non_matching_mean": {
+            "max_d": 0.5971,
+            "p_sink": 0.8347,
+            "ent": 0.5013,
+            "out_norm": 2.4861
+          },
+          "q_norm_query": 8.9121,
+          "k_norm_stored": 17.264,
+          "k_norm_distractor": 16.7715,
+          "k_norm_ratio": 1.0294
+        }
+      },
+      "elapsed_s": 267.7
+    },
+    "Konly_norm_adapt_d0.0": {
+      "q_norm": false,
+      "k_norm": true,
+      "sink_init": 0.0,
+      "adaptive_sink": true,
+      "1K": {
+        "splits": {
+          "train": 60.42,
+          "unseen": 61.52,
+          "all": 62.3
+        },
+        "final_loss": 1.9683,
+        "steps_run": 400,
+        "history": [
+          {
+            "step": 150,
+            "loss": 3.8436,
+            "unseen": 33.46
+          },
+          {
+            "step": 300,
+            "loss": 2.147,
+            "unseen": 60.35
+          },
+          {
+            "step": 400,
+            "loss": 1.9683,
+            "unseen": 61.52
+          }
+        ]
+      },
+      "4K": {
+        "splits": {
+          "train": 81.71,
+          "unseen": 79.88,
+          "all": 83.06
+        },
+        "final_loss": 0.867,
+        "steps_run": 900,
+        "history": [
+          {
+            "step": 150,
+            "loss": 4.5093,
+            "unseen": 19.12
+          },
+          {
+            "step": 300,
+            "loss": 4.2979,
+            "unseen": 20.58
+          },
+          {
+            "step": 450,
+            "loss": 4.0967,
+            "unseen": 21.73
+          },
+          {
+            "step": 600,
+            "loss": 4.046,
+            "unseen": 21.85
+          },
+          {
+            "step": 750,
+            "loss": 3.1844,
+            "unseen": 33.67
+          },
+          {
+            "step": 900,
+            "loss": 0.867,
+            "unseen": 79.88
+          }
+        ],
+        "extrap_8K_3splits": {
+          "train": 46.68,
+          "unseen": 43.68,
+          "all": 47.59
+        },
+        "diagnostics": {
+          "matching_mean": {
+            "s_star": 4.0325,
+            "max_d": 5.429,
+            "margin": -3.2548,
+            "p_star": 0.1205,
+            "p_sink": 0.3382,
+            "ent": 2.4201,
+            "out_norm": 7.1439
+          },
+          "matching_best_head_per_query": {
+            "s_star": 7.1838,
+            "margin": -0.9123,
+            "p_star": 0.3408
+          },
+          "non_matching_mean": {
+            "max_d": 4.953,
+            "p_sink": 0.4093,
+            "ent": 2.3361,
+            "out_norm": 5.8324
+          },
+          "q_norm_query": 13.1814,
+          "k_norm_stored": 7.8867,
+          "k_norm_distractor": 7.9519,
+          "k_norm_ratio": 0.9918
+        }
+      },
+      "elapsed_s": 308.2
+    },
+    "QKboth_norm_adapt_d0.0": {
+      "q_norm": true,
+      "k_norm": true,
+      "sink_init": 0.0,
+      "adaptive_sink": true,
+      "1K": {
+        "splits": {
+          "train": 65.95,
+          "unseen": 66.73,
+          "all": 66.8
+        },
+        "final_loss": 1.5076,
+        "steps_run": 400,
+        "history": [
+          {
+            "step": 150,
+            "loss": 3.9794,
+            "unseen": 27.08
+          },
+          {
+            "step": 300,
+            "loss": 1.6294,
+            "unseen": 64.39
+          },
+          {
+            "step": 400,
+            "loss": 1.5076,
+            "unseen": 66.73
+          }
+        ]
+      },
+      "4K": {
+        "splits": {
+          "train": 99.95,
+          "unseen": 99.95,
+          "all": 99.98
+        },
+        "final_loss": 0.0118,
+        "steps_run": 900,
+        "history": [
+          {
+            "step": 150,
+            "loss": 0.2164,
+            "unseen": 96.48
+          },
+          {
+            "step": 300,
+            "loss": 0.0401,
+            "unseen": 98.36
+          },
+          {
+            "step": 450,
+            "loss": 0.0142,
+            "unseen": 99.34
+          },
+          {
+            "step": 600,
+            "loss": 0.0093,
+            "unseen": 99.61
+          },
+          {
+            "step": 750,
+            "loss": 0.0215,
+            "unseen": 99.85
+          },
+          {
+            "step": 900,
+            "loss": 0.0118,
+            "unseen": 99.95
+          }
+        ],
+        "extrap_8K_3splits": {
+          "train": 89.91,
+          "unseen": 89.65,
+          "all": 90.82
+        },
+        "diagnostics": {
+          "matching_mean": {
+            "s_star": 3.5898,
+            "max_d": 2.7218,
+            "margin": -0.8608,
+            "p_star": 0.2912,
+            "p_sink": 0.4826,
+            "ent": 0.9947,
+            "out_norm": 9.4795
+          },
+          "matching_best_head_per_query": {
+            "s_star": 8.3148,
+            "margin": 1.3465,
+            "p_star": 0.6469
+          },
+          "non_matching_mean": {
+            "max_d": 0.9326,
+            "p_sink": 0.8371,
+            "ent": 0.5453,
+            "out_norm": 2.2394
+          },
+          "q_norm_query": 10.5916,
+          "k_norm_stored": 10.4975,
+          "k_norm_distractor": 10.6596,
+          "k_norm_ratio": 0.9848
+        }
+      },
+      "elapsed_s": 360.1
+    }
+  }
+}
