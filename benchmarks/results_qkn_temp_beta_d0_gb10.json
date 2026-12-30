@@ -1,0 +1,502 @@
+{
+  "gpu": "NVIDIA GB10",
+  "steps1k": 400,
+  "steps4k": 900,
+  "k4k": 8,
+  "arms": {
+    "qkn_temp1.5_adapt_d0": {
+      "1K": {
+        "final_unseen": 94.48,
+        "final_loss": 0.2613,
+        "steps_run": 400,
+        "history": [
+          {
+            "step": 150,
+            "loss": 3.127,
+            "unseen": 42.87
+          },
+          {
+            "step": 300,
+            "loss": 1.7525,
+            "unseen": 58.69
+          },
+          {
+            "step": 400,
+            "loss": 0.2613,
+            "unseen": 94.48
+          }
+        ]
+      },
+      "4K": {
+        "final_unseen": 99.93,
+        "final_loss": 0.0021,
+        "steps_run": 750,
+        "history": [
+          {
+            "step": 150,
+            "loss": 0.1006,
+            "unseen": 97.73
+          },
+          {
+            "step": 300,
+            "loss": 0.0552,
+            "unseen": 98.85
+          },
+          {
+            "step": 450,
+            "loss": 0.0351,
+            "unseen": 99.54
+          },
+          {
+            "step": 600,
+            "loss": 0.0025,
+            "unseen": 99.73
+          },
+          {
+            "step": 750,
+            "loss": 0.0021,
+            "unseen": 99.93
+          }
+        ]
+      },
+      "diagnostics_4K": {
+        "matching": {
+          "correct_logit": 3.8799,
+          "max_dist_logit": 3.7115,
+          "margin": -1.5209,
+          "correct_prob": 0.2362,
+          "sink_prob": 0.516,
+          "entropy": 0.9769,
+          "out_norm": 9.4004
+        },
+        "non_matching": {
+          "max_dist_logit": 2.8054,
+          "sink_prob": 0.7205,
+          "entropy": 0.6242,
+          "out_norm": 4.2898
+        },
+        "k_norm_stored": 9.239,
+        "k_norm_distractor": 9.3255,
+        "k_norm_ratio_stored_over_dist": 0.9907,
+        "n_matching_obs": 258,
+        "n_nonmatching_obs": 3838
+      },
+      "elapsed_s": 921.6
+    },
+    "qkn_temp2.0_adapt_d0": {
+      "1K": {
+        "final_unseen": 94.48,
+        "final_loss": 0.2517,
+        "steps_run": 400,
+        "history": [
+          {
+            "step": 150,
+            "loss": 3.5997,
+            "unseen": 34.47
+          },
+          {
+            "step": 300,
+            "loss": 2.35,
+            "unseen": 49.37
+          },
+          {
+            "step": 400,
+            "loss": 0.2517,
+            "unseen": 94.48
+          }
+        ]
+      },
+      "4K": {
+        "final_unseen": 99.93,
+        "final_loss": 0.0012,
+        "steps_run": 750,
+        "history": [
+          {
+            "step": 150,
+            "loss": 0.1166,
+            "unseen": 97.46
+          },
+          {
+            "step": 300,
+            "loss": 0.0538,
+            "unseen": 98.83
+          },
+          {
+            "step": 450,
+            "loss": 0.0267,
+            "unseen": 99.27
+          },
+          {
+            "step": 600,
+            "loss": 0.005,
+            "unseen": 99.78
+          },
+          {
+            "step": 750,
+            "loss": 0.0012,
+            "unseen": 99.93
+          }
+        ]
+      },
+      "diagnostics_4K": {
+        "matching": {
+          "correct_logit": 4.1141,
+          "max_dist_logit": 4.0742,
+          "margin": -1.4642,
+          "correct_prob": 0.2439,
+          "sink_prob": 0.5241,
+          "entropy": 0.9328,
+          "out_norm": 9.6704
+        },
+        "non_matching": {
+          "max_dist_logit": 2.4461,
+          "sink_prob": 0.748,
+          "entropy": 0.5221,
+          "out_norm": 4.3392
+        },
+        "k_norm_stored": 8.6927,
+        "k_norm_distractor": 8.7747,
+        "k_norm_ratio_stored_over_dist": 0.9907,
+        "n_matching_obs": 258,
+        "n_nonmatching_obs": 3838
+      },
+      "elapsed_s": 920.0
+    },
+    "qkn_temp3.0_adapt_d0": {
+      "1K": {
+        "final_unseen": 19.68,
+        "final_loss": 3.9282,
+        "steps_run": 400,
+        "history": [
+          {
+            "step": 150,
+            "loss": 5.2869,
+            "unseen": 2.88
+          },
+          {
+            "step": 300,
+            "loss": 4.2031,
+            "unseen": 19.14
+          },
+          {
+            "step": 400,
+            "loss": 3.9282,
+            "unseen": 19.68
+          }
+        ]
+      },
+      "4K": {
+        "final_unseen": 9.47,
+        "final_loss": 4.5247,
+        "steps_run": 900,
+        "history": [
+          {
+            "step": 150,
+            "loss": 4.9886,
+            "unseen": 8.47
+          },
+          {
+            "step": 300,
+            "loss": 4.8023,
+            "unseen": 9.06
+          },
+          {
+            "step": 450,
+            "loss": 4.8381,
+            "unseen": 8.89
+          },
+          {
+            "step": 600,
+            "loss": 4.6487,
+            "unseen": 8.86
+          },
+          {
+            "step": 750,
+            "loss": 4.592,
+            "unseen": 9.33
+          },
+          {
+            "step": 900,
+            "loss": 4.5247,
+            "unseen": 9.47
+          }
+        ]
+      },
+      "diagnostics_4K": {
+        "matching": {
+          "correct_logit": 1.9021,
+          "max_dist_logit": 11.9061,
+          "margin": -11.9113,
+          "correct_prob": 0.0168,
+          "sink_prob": 0.0043,
+          "entropy": 3.4354,
+          "out_norm": 12.6505
+        },
+        "non_matching": {
+          "max_dist_logit": 11.5093,
+          "sink_prob": 0.0478,
+          "entropy": 3.2358,
+          "out_norm": 11.8335
+        },
+        "k_norm_stored": 7.2615,
+        "k_norm_distractor": 7.3113,
+        "k_norm_ratio_stored_over_dist": 0.9932,
+        "n_matching_obs": 258,
+        "n_nonmatching_obs": 3838
+      },
+      "elapsed_s": 1062.8
+    },
+    "noQK_adapt_d0_beta_m2": {
+      "1K": {
+        "final_unseen": 39.75,
+        "final_loss": 3.4112,
+        "steps_run": 400,
+        "history": [
+          {
+            "step": 150,
+            "loss": 5.4588,
+            "unseen": 4.0
+          },
+          {
+            "step": 300,
+            "loss": 4.4246,
+            "unseen": 21.0
+          },
+          {
+            "step": 400,
+            "loss": 3.4112,
+            "unseen": 39.75
+          }
+        ]
+      },
+      "4K": {
+        "final_unseen": 99.76,
+        "final_loss": 0.0155,
+        "steps_run": 900,
+        "history": [
+          {
+            "step": 150,
+            "loss": 2.9909,
+            "unseen": 46.19
+          },
+          {
+            "step": 300,
+            "loss": 0.3427,
+            "unseen": 93.55
+          },
+          {
+            "step": 450,
+            "loss": 0.1599,
+            "unseen": 97.46
+          },
+          {
+            "step": 600,
+            "loss": 0.0608,
+            "unseen": 98.97
+          },
+          {
+            "step": 750,
+            "loss": 0.0291,
+            "unseen": 99.58
+          },
+          {
+            "step": 900,
+            "loss": 0.0155,
+            "unseen": 99.76
+          }
+        ]
+      },
+      "diagnostics_4K": {
+        "matching": {
+          "correct_logit": 12.9747,
+          "max_dist_logit": 17.7688,
+          "margin": -6.9033,
+          "correct_prob": 0.0908,
+          "sink_prob": 0.4308,
+          "entropy": 1.2072,
+          "out_norm": 9.8803
+        },
+        "non_matching": {
+          "max_dist_logit": 15.9438,
+          "sink_prob": 0.5811,
+          "entropy": 0.8548,
+          "out_norm": 6.3427
+        },
+        "k_norm_stored": 14.3333,
+        "k_norm_distractor": 13.8547,
+        "k_norm_ratio_stored_over_dist": 1.0345,
+        "n_matching_obs": 258,
+        "n_nonmatching_obs": 3838
+      },
+      "elapsed_s": 725.4
+    },
+    "noQK_adapt_dm1": {
+      "1K": {
+        "final_unseen": 59.77,
+        "final_loss": 1.7791,
+        "steps_run": 400,
+        "history": [
+          {
+            "step": 150,
+            "loss": 4.2551,
+            "unseen": 30.22
+          },
+          {
+            "step": 300,
+            "loss": 2.0638,
+            "unseen": 56.3
+          },
+          {
+            "step": 400,
+            "loss": 1.7791,
+            "unseen": 59.77
+          }
+        ]
+      },
+      "4K": {
+        "final_unseen": 99.98,
+        "final_loss": 0.001,
+        "steps_run": 900,
+        "history": [
+          {
+            "step": 150,
+            "loss": 0.5663,
+            "unseen": 87.99
+          },
+          {
+            "step": 300,
+            "loss": 0.0773,
+            "unseen": 98.14
+          },
+          {
+            "step": 450,
+            "loss": 0.0595,
+            "unseen": 98.63
+          },
+          {
+            "step": 600,
+            "loss": 0.0219,
+            "unseen": 99.32
+          },
+          {
+            "step": 750,
+            "loss": 0.0129,
+            "unseen": 99.85
+          },
+          {
+            "step": 900,
+            "loss": 0.001,
+            "unseen": 99.98
+          }
+        ]
+      },
+      "diagnostics_4K": {
+        "matching": {
+          "correct_logit": 16.4412,
+          "max_dist_logit": 18.5324,
+          "margin": -4.0291,
+          "correct_prob": 0.2273,
+          "sink_prob": 0.3655,
+          "entropy": 1.4833,
+          "out_norm": 9.9746
+        },
+        "non_matching": {
+          "max_dist_logit": 15.0023,
+          "sink_prob": 0.4563,
+          "entropy": 1.2071,
+          "out_norm": 7.1195
+        },
+        "k_norm_stored": 15.8252,
+        "k_norm_distractor": 14.8475,
+        "k_norm_ratio_stored_over_dist": 1.0658,
+        "n_matching_obs": 258,
+        "n_nonmatching_obs": 3838
+      },
+      "elapsed_s": 722.6
+    },
+    "noQK_adapt_d0_temp1.5": {
+      "1K": {
+        "final_unseen": 99.12,
+        "final_loss": 0.039,
+        "steps_run": 400,
+        "history": [
+          {
+            "step": 150,
+            "loss": 3.7774,
+            "unseen": 32.42
+          },
+          {
+            "step": 300,
+            "loss": 0.7518,
+            "unseen": 84.38
+          },
+          {
+            "step": 400,
+            "loss": 0.039,
+            "unseen": 99.12
+          }
+        ]
+      },
+      "4K": {
+        "final_unseen": 99.71,
+        "final_loss": 0.0133,
+        "steps_run": 900,
+        "history": [
+          {
+            "step": 150,
+            "loss": 0.1889,
+            "unseen": 96.17
+          },
+          {
+            "step": 300,
+            "loss": 0.0884,
+            "unseen": 98.07
+          },
+          {
+            "step": 450,
+            "loss": 0.0683,
+            "unseen": 98.12
+          },
+          {
+            "step": 600,
+            "loss": 0.046,
+            "unseen": 99.34
+          },
+          {
+            "step": 750,
+            "loss": 0.0275,
+            "unseen": 99.56
+          },
+          {
+            "step": 900,
+            "loss": 0.0133,
+            "unseen": 99.71
+          }
+        ]
+      },
+      "diagnostics_4K": {
+        "matching": {
+          "correct_logit": 23.5609,
+          "max_dist_logit": 27.884,
+          "margin": -6.1295,
+          "correct_prob": 0.2349,
+          "sink_prob": 0.3619,
+          "entropy": 1.3059,
+          "out_norm": 10.7044
+        },
+        "non_matching": {
+          "max_dist_logit": 25.6631,
+          "sink_prob": 0.4671,
+          "entropy": 0.8635,
+          "out_norm": 7.3794
+        },
+        "k_norm_stored": 16.358,
+        "k_norm_distractor": 15.5165,
+        "k_norm_ratio_stored_over_dist": 1.0542,
+        "n_matching_obs": 258,
+        "n_nonmatching_obs": 3838
+      },
+      "elapsed_s": 741.7
+    }
+  }
+}
