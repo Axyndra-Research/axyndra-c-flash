@@ -1,0 +1,437 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4090",
+  "dense_backend": "CUDNN_ATTENTION",
+  "partition": "parity_balanced_50_50_zero_overlap",
+  "part_A_16k_256pairs": {
+    "QKboth_adapt_d0.0": {
+      "1K": {
+        "splits": {
+          "train": 31.84,
+          "unseen": 32.36,
+          "all": 31.18
+        },
+        "final_loss": 4.1051,
+        "steps_run": 400,
+        "history": [
+          {
+            "step": 150,
+            "loss": 6.0329,
+            "unseen": 2.67
+          },
+          {
+            "step": 300,
+            "loss": 4.7858,
+            "unseen": 19.27
+          },
+          {
+            "step": 400,
+            "loss": 4.1051,
+            "unseen": 32.36
+          }
+        ]
+      },
+      "4K": {
+        "splits": {
+          "train": 99.05,
+          "unseen": 98.71,
+          "all": 98.68
+        },
+        "final_loss": 0.0674,
+        "steps_run": 750,
+        "history": [
+          {
+            "step": 150,
+            "loss": 5.2515,
+            "unseen": 13.45
+          },
+          {
+            "step": 300,
+            "loss": 5.1596,
+            "unseen": 14.84
+          },
+          {
+            "step": 450,
+            "loss": 4.8899,
+            "unseen": 17.48
+          },
+          {
+            "step": 600,
+            "loss": 1.5653,
+            "unseen": 71.46
+          },
+          {
+            "step": 750,
+            "loss": 0.0674,
+            "unseen": 98.71
+          }
+        ]
+      },
+      "16K": {
+        "splits": {
+          "train": 97.97,
+          "unseen": 97.88,
+          "all": 97.9
+        },
+        "final_loss": 0.14,
+        "steps_run": 1200,
+        "history": [
+          {
+            "step": 150,
+            "loss": 0.2444,
+            "unseen": 96.48
+          },
+          {
+            "step": 300,
+            "loss": 0.2596,
+            "unseen": 97.31
+          },
+          {
+            "step": 450,
+            "loss": 0.1589,
+            "unseen": 97.44
+          },
+          {
+            "step": 600,
+            "loss": 0.1492,
+            "unseen": 97.73
+          },
+          {
+            "step": 750,
+            "loss": 0.1609,
+            "unseen": 97.75
+          },
+          {
+            "step": 900,
+            "loss": 0.1601,
+            "unseen": 97.83
+          },
+          {
+            "step": 1050,
+            "loss": 0.1357,
+            "unseen": 97.8
+          },
+          {
+            "step": 1200,
+            "loss": 0.14,
+            "unseen": 97.88
+          }
+        ]
+      },
+      "extrap_32K_zeroshot": {
+        "train": 78.91,
+        "unseen": 79.04,
+        "all": 80.08
+      },
+      "elapsed_s": 1233.6
+    },
+    "QKboth_temp1.5_adapt_d0.0": {
+      "1K": {
+        "splits": {
+          "train": 20.51,
+          "unseen": 21.61,
+          "all": 20.05
+        },
+        "final_loss": 4.6534,
+        "steps_run": 400,
+        "history": [
+          {
+            "step": 150,
+            "loss": 6.1302,
+            "unseen": 1.3
+          },
+          {
+            "step": 300,
+            "loss": 4.8087,
+            "unseen": 20.05
+          },
+          {
+            "step": 400,
+            "loss": 4.6534,
+            "unseen": 21.61
+          }
+        ]
+      },
+      "4K": {
+        "splits": {
+          "train": 99.88,
+          "unseen": 99.93,
+          "all": 99.8
+        },
+        "final_loss": 0.0063,
+        "steps_run": 750,
+        "history": [
+          {
+            "step": 150,
+            "loss": 5.3798,
+            "unseen": 13.4
+          },
+          {
+            "step": 300,
+            "loss": 5.099,
+            "unseen": 14.06
+          },
+          {
+            "step": 450,
+            "loss": 3.0389,
+            "unseen": 48.17
+          },
+          {
+            "step": 600,
+            "loss": 0.0934,
+            "unseen": 98.85
+          },
+          {
+            "step": 750,
+            "loss": 0.0063,
+            "unseen": 99.93
+          }
+        ]
+      },
+      "16K": {
+        "splits": {
+          "train": 99.17,
+          "unseen": 98.78,
+          "all": 99.07
+        },
+        "final_loss": 0.0558,
+        "steps_run": 1200,
+        "history": [
+          {
+            "step": 150,
+            "loss": 0.1629,
+            "unseen": 96.31
+          },
+          {
+            "step": 300,
+            "loss": 0.1899,
+            "unseen": 96.9
+          },
+          {
+            "step": 450,
+            "loss": 0.1556,
+            "unseen": 97.22
+          },
+          {
+            "step": 600,
+            "loss": 0.1217,
+            "unseen": 97.85
+          },
+          {
+            "step": 750,
+            "loss": 0.0864,
+            "unseen": 98.54
+          },
+          {
+            "step": 900,
+            "loss": 0.0807,
+            "unseen": 98.73
+          },
+          {
+            "step": 1050,
+            "loss": 0.0606,
+            "unseen": 98.71
+          },
+          {
+            "step": 1200,
+            "loss": 0.0558,
+            "unseen": 98.78
+          }
+        ]
+      },
+      "extrap_32K_zeroshot": {
+        "train": 86.2,
+        "unseen": 86.78,
+        "all": 86.33
+      },
+      "elapsed_s": 1263.6
+    },
+    "Qonly_adapt_d0.0": {
+      "1K": {
+        "splits": {
+          "train": 52.6,
+          "unseen": 50.33,
+          "all": 50.91
+        },
+        "final_loss": 2.9921,
+        "steps_run": 400,
+        "history": [
+          {
+            "step": 150,
+            "loss": 6.113,
+            "unseen": 1.76
+          },
+          {
+            "step": 300,
+            "loss": 3.9613,
+            "unseen": 32.49
+          },
+          {
+            "step": 400,
+            "loss": 2.9921,
+            "unseen": 50.33
+          }
+        ]
+      },
+      "4K": {
+        "splits": {
+          "train": 99.83,
+          "unseen": 99.93,
+          "all": 100.0
+        },
+        "final_loss": 0.0095,
+        "steps_run": 750,
+        "history": [
+          {
+            "step": 150,
+            "loss": 0.1853,
+            "unseen": 96.9
+          },
+          {
+            "step": 300,
+            "loss": 0.0792,
+            "unseen": 97.92
+          },
+          {
+            "step": 450,
+            "loss": 0.0293,
+            "unseen": 99.37
+          },
+          {
+            "step": 600,
+            "loss": 0.0052,
+            "unseen": 99.58
+          },
+          {
+            "step": 750,
+            "loss": 0.0095,
+            "unseen": 99.93
+          }
+        ]
+      },
+      "16K": {
+        "splits": {
+          "train": 97.63,
+          "unseen": 97.41,
+          "all": 97.05
+        },
+        "final_loss": 0.1586,
+        "steps_run": 1200,
+        "history": [
+          {
+            "step": 150,
+            "loss": 0.3945,
+            "unseen": 95.61
+          },
+          {
+            "step": 300,
+            "loss": 0.3887,
+            "unseen": 95.8
+          },
+          {
+            "step": 450,
+            "loss": 0.3534,
+            "unseen": 95.85
+          },
+          {
+            "step": 600,
+            "loss": 0.1765,
+            "unseen": 97.0
+          },
+          {
+            "step": 750,
+            "loss": 0.2212,
+            "unseen": 97.22
+          },
+          {
+            "step": 900,
+            "loss": 0.1606,
+            "unseen": 97.44
+          },
+          {
+            "step": 1050,
+            "loss": 0.182,
+            "unseen": 97.41
+          },
+          {
+            "step": 1200,
+            "loss": 0.1586,
+            "unseen": 97.41
+          }
+        ]
+      },
+      "extrap_32K_zeroshot": {
+        "train": 76.04,
+        "unseen": 74.28,
+        "all": 75.46
+      },
+      "elapsed_s": 1075.3
+    }
+  },
+  "part_B_2hop_4k": {
+    "dense_100_2hop": {
+      "1K": {
+        "splits": {
+          "train": 8.59,
+          "unseen": 7.94,
+          "all": 7.29
+        },
+        "final_loss": 3.3896,
+        "steps_run": 600,
+        "history": [
+          {
+            "step": 200,
+            "loss": 4.4044,
+            "unseen": 7.03
+          },
+          {
+            "step": 400,
+            "loss": 3.739,
+            "unseen": 7.81
+          },
+          {
+            "step": 600,
+            "loss": 3.3896,
+            "unseen": 7.94
+          }
+        ]
+      },
+      "4K": {
+        "splits": {
+          "train": 5.18,
+          "unseen": 5.57,
+          "all": 5.03
+        },
+        "final_loss": 3.7824,
+        "steps_run": 1000,
+        "history": [
+          {
+            "step": 200,
+            "loss": 4.3112,
+            "unseen": 3.96
+          },
+          {
+            "step": 400,
+            "loss": 4.1078,
+            "unseen": 4.49
+          },
+          {
+            "step": 600,
+            "loss": 3.9898,
+            "unseen": 4.98
+          },
+          {
+            "step": 800,
+            "loss": 3.862,
+            "unseen": 5.08
+          },
+          {
+            "step": 1000,
+            "loss": 3.7824,
+            "unseen": 5.57
+          }
+        ]
+      },
+      "elapsed_s": 451.5
+    }
+  }
+}
