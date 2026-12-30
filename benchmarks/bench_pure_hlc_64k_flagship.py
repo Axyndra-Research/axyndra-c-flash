@@ -1,20 +1,14 @@
 #!/usr/bin/env python3
-"""Flagship 16L x 16H (d=1024) 4K -> 16K -> 64K Pure Sparse HLC & Adaptive Quiet-HLC Scaling Benchmark.
+"""Flagship 16L x 16H (d=1024, 208.8M) 4K -> 16K (256 pairs) -> 64K (1,024 pairs, k=16) Pure Sparse HLC Scaling Suite.
 
-Tests the exact `16L x 16H, head_dim=64` architecture that achieved `46.41x` (k=16 double-cover) on RTX 3090
-and `30.83x` (k=8) / `27.62x` (k=14) on PRO 6000, with ZERO dense global layers (`100%` pure sparse) and NO QK-RMSNorm!
-
-Difficulty Matrix (exact 0.000% unseen holdout pools, randomized stored AND query positions, 512 active distractors):
-  - Stage 0 (warmup):  1K (N= 1,024,    32 pairs, k= 4)
-  - Stage 1 (4K):      4K (N= 4,096,    64 pairs, k= 4)  [target: 99.9%]
-  - Stage 2 (16K):    16K (N=16,384,   256 pairs, k= 8)  [target: 99.0%]
-  - Stage 3 (64K):    64K (N=65,536, 1,024 pairs, k=16)  [target: 98.0%+, 2.002x double coverage!]
-  - Zero-shot extrap: 128K (N=131,072, 2,048 pairs, k=16)
+Uses the verified zero-overlap, 50/50 parity-balanced `3529a35` partition with 3-split (`seen / unseen / all`) reporting,
+proper GPT-2 residual initialization (`0.02 / sqrt(2*L)`), and the proven Q-Norm + Adaptive Quiet-HLC (`delta_0 = 0.0`)
+recipes from our `2x2` factorial!
 
 Arms:
-  1. `pure_hlc_100_noQK`         : 100% pure sparse HLC (zero dense layers, no sink, no QK-Norm)
-  2. `pure_quiet_adapt_d2_noQK`  : 100% pure sparse HLC + Adaptive Sink tau = log(n_i) + delta (delta_0=+2.0)
-  3. `dense_100_control`         : Matched 100% dense FlashAttention-2 control (1K -> 4K -> 16K + 64K step timing)
+  1. `pure_QKboth_adapt_d0.0`          : 100% PURE SPARSE (0 dense layers), QK-RMSNorm, adaptive sink delta_0=0.0
+  2. `pure_Qonly_adapt_d0.0`           : 100% PURE SPARSE (0 dense layers), Q-only RMSNorm, adaptive sink delta_0=0.0
+  3. `hybrid_87.5_12.5_QKboth_adapt_d0`: 87.5% HLC + 2 global layers at [0, 8], QK-RMSNorm, adaptive sink delta_0=0.0
 """
 from __future__ import annotations
 
@@ -31,13 +25,8 @@ from torch.nn.attention import SDPBackend, sdpa_kernel
 from torch.utils.checkpoint import checkpoint
 
 from axyndra_c_flash import block_xor_cayley_attention
-from benchmarks.bench_mqar_difficulty_matrix import MuonHybrid
-
 from axyndra_c_flash.mqar_partition import sample_balanced_vals
-
-
-def _sample_exact_vals(keys: torch.Tensor, n_keys: int, n_vals: int, split: str, gen: torch.Generator) -> torch.Tensor:
-    return sample_balanced_vals(keys, n_keys, n_vals, split if split in ("train", "unseen") else "all", gen)
+from benchmarks.bench_mqar_difficulty_matrix import MuonHybrid
 
 
 def sample_long_mqar(
@@ -45,7 +34,7 @@ def sample_long_mqar(
     gen: torch.Generator, dev: torch.device, split: str = "train",
 ):
     """Randomized stored positions in `[0 .. N//2)` and randomized query positions in `[N//2 .. N)`.
-    All remaining positions filled with active random distractor tokens (`n_dist` distinct noise IDs).
+    All remaining positions filled with `n_dist` active random distractor IDs. Exact 0% overlap, 50/50 parity.
     """
     k_dist_off = n_keys + 1
     v_dist_off = n_vals + 1
@@ -57,7 +46,7 @@ def sample_long_mqar(
     for b in range(B):
         spos = torch.randperm(half, generator=gen)[:n_pairs]
         keys = torch.randperm(n_keys, generator=gen)[:n_pairs] + 1
-        vals = _sample_exact_vals(keys, n_keys, n_vals, split, gen)
+        vals = sample_balanced_vals(keys, n_keys, n_vals, split, gen)
         ki[b, spos] = keys
         vi[b, spos] = vals
         ri[b, spos] = 1
@@ -71,21 +60,38 @@ def sample_long_mqar(
 
 
 class FlagshipBlock(nn.Module):
-    def __init__(self, d: int, hq: int, kind: str, layer_idx: int, num_layers: int, sink_init: float | None, adaptive_sink: bool):
+    def __init__(
+        self, d: int, hq: int, kind: str, sp_idx: int, n_sp: int, total_layers: int,
+        q_norm: bool, k_norm: bool, sink_init: float | None, adaptive_sink: bool,
+    ):
         super().__init__()
         self.hq, self.hd = hq, d // hq
-        self.kind, self.layer_idx, self.num_layers = kind, layer_idx, num_layers
+        self.kind, self.sp_idx, self.n_sp = kind, sp_idx, n_sp
         self.k_sh = 4
         self.adaptive_sink = adaptive_sink
         self.n1, self.n2 = nn.RMSNorm(d), nn.RMSNorm(d)
+        self.qn = nn.RMSNorm(self.hd) if q_norm else None
+        self.kn = nn.RMSNorm(self.hd) if k_norm else None
         self.qkv = nn.Linear(d, 3 * d, bias=False)
         self.op = nn.Linear(d, d, bias=False)
         self.mlp = nn.Sequential(nn.Linear(d, 4 * d), nn.GELU(), nn.Linear(4 * d, d))
+        # GPT-2 residual init so 16-layer stack maintains clean gradients from step 1!
+        res_std = 0.02 / math.sqrt(2.0 * total_layers)
+        nn.init.normal_(self.qkv.weight, 0.0, 0.02)
+        nn.init.normal_(self.op.weight, 0.0, res_std)
+        nn.init.normal_(self.mlp[0].weight, 0.0, 0.02)
+        nn.init.normal_(self.mlp[2].weight, 0.0, res_std)
+        nn.init.zeros_(self.mlp[0].bias)
+        nn.init.zeros_(self.mlp[2].bias)
         self.sink = nn.Parameter(torch.full((hq,), float(sink_init), dtype=torch.float32)) if (sink_init is not None and kind != "dense") else None
 
     def forward(self, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
         B, T, D = x.shape
         q, k, v = self.qkv(self.n1(x)).view(B, T, 3, self.hq, self.hd).unbind(2)
+        if self.qn is not None:
+            q = self.qn(q)
+        if self.kn is not None:
+            k = self.kn(k)
         q, k, v = q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)
         cq, sq = cos.to(q.dtype), sin.to(q.dtype)
         q = q * cq + torch.cat([-q[..., self.hd // 2 :], q[..., : self.hd // 2]], -1) * sq
@@ -96,7 +102,7 @@ class FlagshipBlock(nn.Module):
         else:
             y = block_xor_cayley_attention(
                 q, k, v, block_size=32, local_blocks=2, max_xor_blocks=self.k_sh,
-                layer_idx=self.layer_idx, num_layers=self.num_layers, per_head=True,
+                layer_idx=self.sp_idx, num_layers=self.n_sp, per_head=True,
                 sink_logit=self.sink, adaptive_sink=self.adaptive_sink,
             )
         x = x + self.op(y.transpose(1, 2).reshape(B, T, D))
@@ -104,7 +110,10 @@ class FlagshipBlock(nn.Module):
 
 
 class FlagshipNet(nn.Module):
-    def __init__(self, n_keys, n_vals, n_dist, kind, sink_init, adaptive_sink, d=1024, layers=16, hq=16, max_n=131072):
+    def __init__(
+        self, n_keys, n_vals, n_dist, arch_mode: str, q_norm: bool, k_norm: bool,
+        sink_init: float | None, adaptive_sink: bool, d=1024, layers=16, hq=16, max_n=131072,
+    ):
         super().__init__()
         self.d, self.layers, self.hq = d, layers, hq
         self.ke = nn.Embedding(n_keys + n_dist + 2, d)
@@ -112,12 +121,26 @@ class FlagshipNet(nn.Module):
         self.re = nn.Embedding(4, d)
         for e in (self.ke, self.ve, self.re):
             nn.init.normal_(e.weight, 0.0, 0.02)
-        self.blks = nn.ModuleList([FlagshipBlock(d, hq, kind, l, layers, sink_init, adaptive_sink) for l in range(layers)])
+
+        if arch_mode == "dense":
+            sched = ["dense"] * layers
+        elif arch_mode == "hybrid_87.5":
+            # 2 global layers at [0, layers//2], 14 pure HLC layers (87.5% sparse!)
+            sched = ["dense" if (l == 0 or l == layers // 2) else "hlc" for l in range(layers)]
+        else:
+            sched = ["hlc"] * layers
+        sp_layers = [l for l, t in enumerate(sched) if t == "hlc"]
+        sp_map = {l: i for i, l in enumerate(sp_layers)}
+        n_sp = max(1, len(sp_layers))
+
+        self.blks = nn.ModuleList([
+            FlagshipBlock(d, hq, sched[l], sp_map.get(l, 0), n_sp, layers, q_norm, k_norm, sink_init, adaptive_sink)
+            for l in range(layers)
+        ])
         self.ln = nn.RMSNorm(d)
         self.head = nn.Linear(d, n_vals + 1, bias=False)
         nn.init.normal_(self.head.weight, 0.0, 0.02)
         hd = d // hq
-        # High RoPE base 1e7 so 64K & 128K relative positions remain crisp without aliasing
         inv = 1.0 / (1e7 ** (torch.arange(0, hd, 2, dtype=torch.float32) / hd))
         ang = torch.cat([torch.outer(torch.arange(max_n, dtype=torch.float32), inv)] * 2, -1)
         self.register_buffer("cos", ang.cos()[None, None])
@@ -125,7 +148,6 @@ class FlagshipNet(nn.Module):
         self.use_ckpt = False
 
     def forward_queries(self, ki, vi, ri, y):
-        """Run full causal backbone and project ONLY supervised query positions (zero mathematical change, huge VRAM/speed win at 64K!)."""
         h = self.ke(ki) + self.ve(vi) + self.re(ri)
         T = ki.size(1)
         c, s = self.cos[:, :, :T], self.sin[:, :, :T]
@@ -150,9 +172,14 @@ def eval_long(m: FlagshipNet, val_batches) -> float:
     return 100.0 * ok / tot
 
 
+@torch.no_grad()
+def eval_3splits(m: FlagshipNet, vd: dict) -> dict:
+    return {sp: round(eval_long(m, vb), 2) for sp, vb in vd.items()}
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--arms", type=str, default="pure_hlc_100_noQK,pure_quiet_adapt_d2_noQK,dense_100_control")
+    ap.add_argument("--arms", type=str, default="pure_QKboth_adapt_d0.0,pure_Qonly_adapt_d0.0,hybrid_87.5_12.5_QKboth_adapt_d0")
     ap.add_argument("--d", type=int, default=1024)
     ap.add_argument("--layers", type=int, default=16)
     ap.add_argument("--heads", type=int, default=16)
@@ -163,79 +190,58 @@ def main():
     gpu = torch.cuda.get_device_name(0)
     n_keys, n_vals, n_dist = 2048, 2048, 512
 
-    print(f"=== FLAGSHIP {args.layers}L x {args.heads}H (d={args.d}) 4K->16K->64K PURE SPARSE HLC BENCHMARK on {gpu} ===", flush=True)
-    print(f"Precomputing exact 0.000%-leak pools (n_keys={n_keys}, n_vals={n_vals}, n_dist={n_dist})...", flush=True)
+    print(f"=== FLAGSHIP {args.layers}L x {args.heads}H (d={args.d}) 4K->16K->64K (3529a35 3-SPLIT) on {gpu} ===", flush=True)
     evg = torch.Generator().manual_seed(99977)
-    val_1k = [sample_long_mqar(16,  1024,   32, n_keys, n_vals, n_dist, evg, dev, "unseen") for _ in range(4)]
-    val_4k = [sample_long_mqar(16,  4096,   64, n_keys, n_vals, n_dist, evg, dev, "unseen") for _ in range(4)]
-    val_16k = [sample_long_mqar(4, 16384,  256, n_keys, n_vals, n_dist, evg, dev, "unseen") for _ in range(4)]
-    val_64k = [sample_long_mqar(2, 65536, 1024, n_keys, n_vals, n_dist, evg, dev, "unseen") for _ in range(2)]
-    val_128k = [sample_long_mqar(1, 131072, 2048, n_keys, n_vals, n_dist, evg, dev, "unseen") for _ in range(2)]
+    mk3 = lambda B, N, P, nb: {sp: [sample_long_mqar(B, N, P, n_keys, n_vals, n_dist, evg, dev, sp) for _ in range(nb)] for sp in ("train", "unseen", "all")}
+    val_1k = mk3(16,  1024,   32, 3)
+    val_4k = mk3(16,  4096,   64, 3)
+    val_16k = mk3(4, 16384,  256, 3)
+    val_64k = mk3(2, 65536, 1024, 2)
+    val_128k = mk3(1, 131072, 2048, 2)
 
     arm_specs = {
-        "pure_hlc_100_noQK":        ("hlc",   None, False),
-        "pure_quiet_adapt_d2_noQK": ("hlc",    2.0, True),
-        "dense_100_control":        ("dense", None, False),
+        # (arch_mode, q_norm, k_norm, sink_init, adaptive_sink)
+        "pure_QKboth_adapt_d0.0":           ("hlc",         True,  True,  0.0, True),
+        "pure_Qonly_adapt_d0.0":            ("hlc",         True,  False, 0.0, True),
+        "hybrid_87.5_12.5_QKboth_adapt_d0": ("hybrid_87.5", True,  True,  0.0, True),
+        "dense_100_control":                ("dense",       True,  True,  None, False),
     }
     wanted = [a.strip() for a in args.arms.split(",") if a.strip()]
     out_p = Path(args.out); out_p.parent.mkdir(parents=True, exist_ok=True)
     res = {
         "gpu": gpu, "d": args.d, "layers": args.layers, "heads": args.heads,
-        "n_keys": n_keys, "n_vals": n_vals, "n_dist": n_dist, "exact_zero_overlap": True, "arms": {},
+        "n_keys": n_keys, "n_vals": n_vals, "n_dist": n_dist,
+        "partition": "parity_balanced_50_50_zero_overlap", "arms": {},
     }
 
     for label in wanted:
-        kind, sink_init, adapt = arm_specs[label]
+        arch_mode, qn, kn, sink_init, adapt = arm_specs[label]
         torch.manual_seed(42)
-        m = FlagshipNet(n_keys, n_vals, n_dist, kind, sink_init, adapt, d=args.d, layers=args.layers, hq=args.heads).to(dev)
+        m = FlagshipNet(n_keys, n_vals, n_dist, arch_mode, qn, kn, sink_init, adapt, d=args.d, layers=args.layers, hq=args.heads).to(dev)
         n_params = sum(p.numel() for p in m.parameters())
-        opt = MuonHybrid(m, lr2=1.2e-2, lr1=1.5e-3)
+        opt = MuonHybrid(m, lr2=1.5e-2, lr1=2.0e-3)
         tg = torch.Generator().manual_seed(42077)
-        print(f"\n=== {label} (params={n_params/1e6:.1f}M, kind={kind}, sink={sink_init}, adapt={adapt}) ===", flush=True)
-        arm_out = {"params_M": round(n_params / 1e6, 2), "stages": {}}
+        print(f"\n=== {label} (params={n_params/1e6:.1f}M, mode={arch_mode}, qn={qn}, kn={kn}, delta0={sink_init}) ===", flush=True)
+        arm_out = {"params_M": round(n_params / 1e6, 2), "arch_mode": arch_mode, "q_norm": qn, "k_norm": kn, "stages": {}}
         t_arm = time.perf_counter()
 
-        # Curriculum: 1K (warmup) -> 4K (64 pairs) -> 16K (256 pairs) -> 64K (1024 pairs, k=16 = 2.002x double cover!)
+        # Curriculum: 1K (until >=98%) -> 4K (64 pairs) -> 16K (256 pairs, k=10) -> 64K (1024 pairs, k=16 = 2.002x double cover!)
         stages = [
-            ("1K",   1024,   32, 32, 1,  400,  4, val_1k,  99.80),
-            ("4K",   4096,   64, 16, 1,  800,  4, val_4k,  99.90),
-            ("16K", 16384,  256,  8, 1,  900,  8, val_16k, 99.60),
-            ("64K", 65536, 1024,  2, 4,  800, 16, val_64k, 99.20),
+            ("1K",   1024,   32, 32, 1,  900,  4, val_1k,  98.50),
+            ("4K",   4096,   64, 16, 1,  900,  6, val_4k,  99.60),
+            ("16K", 16384,  256,  8, 1,  900, 10, val_16k, 99.50),
+            ("64K", 65536, 1024,  2, 4,  800, 16, val_64k, 99.00),
         ]
 
-        for sn, N, npa, B, ga, max_st, ks, vb, stop_acc in stages:
-            if kind == "dense" and sn == "64K":
-                # Measure exact dense 64K ms/step on 3 steps + zero-shot 64K eval (full 800 dense 64K steps would take hours!)
-                m.use_ckpt = True
-                zs64 = eval_long(m, val_64k)
-                torch.cuda.synchronize(); ts0 = time.perf_counter()
-                for _ in range(3):
-                    opt.zero_grad()
-                    ki, vi, ri, y = sample_long_mqar(B, N, npa, n_keys, n_vals, n_dist, tg, dev, "train")
-                    m.train()
-                    with torch.amp.autocast("cuda", dtype=torch.bfloat16):
-                        logits, yt = m.forward_queries(ki, vi, ri, y)
-                        loss = F.cross_entropy(logits, yt)
-                    loss.backward()
-                torch.cuda.synchronize()
-                ms_micro = 1000.0 * (time.perf_counter() - ts0) / 3.0
-                arm_out["stages"]["64K_timing_and_zeroshot"] = {
-                    "zeroshot_64K_unseen": round(zs64, 2),
-                    "ms_per_microbatch_B2": round(ms_micro, 1),
-                    "est_ms_per_step_B8": round(ms_micro * ga, 1),
-                }
-                print(f"  [{label:26s} 64K TIMING] zeroshot_64K={zs64:6.2f}% | B=2 microbatch={ms_micro:.1f}ms (B=8 step={ms_micro*ga:.1f}ms)", flush=True)
-                continue
-
+        for sn, N, npa, B, ga, max_st, ks, vd, stop_acc in stages:
             m.use_ckpt = (N >= 16384)
             for b in m.blks:
                 b.k_sh = ks
             hist = []
             acc = 0.0
-            # Zero-shot transfer check at start of 4K/16K/64K
-            zs = eval_long(m, vb) if sn != "1K" else 0.0
+            zs = eval_long(m, vd["unseen"]) if sn != "1K" else 0.0
             if sn != "1K":
-                print(f"  [{label:26s} {sn:3s} k={ks:2d} st=   0] zeroshot_unseen={zs:6.2f}%", flush=True)
+                print(f"  [{label:32s} {sn:3s} k={ks:2d} st=   0] zeroshot_unseen={zs:6.2f}%", flush=True)
 
             torch.cuda.synchronize(); t_st = time.perf_counter()
             step_times = []
@@ -259,23 +265,23 @@ def main():
                     step_times.append(1000.0 * (time.perf_counter() - t0))
 
                 if st % 100 == 0 or st == max_st:
-                    acc = eval_long(m, vb)
-                    ex = ""
-                    if sink_init is not None:
-                        sv = torch.cat([b.sink.detach().float().cpu() for b in m.blks])
-                        ex = f" | sink={sv.mean():.2f}[{sv.min():.2f},{sv.max():.2f}]"
+                    acc = eval_long(m, vd["unseen"])
+                    svals = [b.sink.detach().float().cpu() for b in m.blks if b.sink is not None]
+                    ex = f" | delta={torch.cat(svals).mean():+.2f}[{torch.cat(svals).min():+.2f},{torch.cat(svals).max():+.2f}]" if svals else ""
                     ms_step = sum(step_times) / max(1, len(step_times))
                     hist.append({"step": st, "loss": round(tot_loss, 4), "unseen": round(acc, 2)})
-                    print(f"  [{label:26s} {sn:3s} k={ks:2d} st={st:4d}] loss={tot_loss:.4f} unseen={acc:6.2f}% ({ms_step:.0f}ms/st){ex}", flush=True)
+                    print(f"  [{label:32s} {sn:3s} k={ks:2d} st={st:4d}] loss={tot_loss:.4f} unseen={acc:6.2f}% ({ms_step:.0f}ms/st){ex}", flush=True)
                     if acc >= stop_acc and st >= 200:
                         break
 
+            sp3 = eval_3splits(m, vd)
             ms_avg = round(sum(step_times) / max(1, len(step_times)), 1)
             tok_s = round((B * ga * N) / max(1e-3, ms_avg / 1000.0), 0)
             arm_out["stages"][sn] = {
                 "N": N, "pairs": npa, "k_shifts": ks,
                 "zeroshot_unseen": round(zs, 2),
-                "final_unseen": round(acc, 2),
+                "splits": sp3,
+                "final_unseen": sp3["unseen"],
                 "final_loss": round(tot_loss, 4),
                 "steps_run": st,
                 "ms_per_step": ms_avg,
@@ -283,18 +289,19 @@ def main():
                 "stage_s": round(time.perf_counter() - t_st, 1),
                 "history": hist,
             }
+            print(f"  [3-SPLIT {label:32s} {sn:3s}] seen={sp3['train']:6.2f}% | unseen={sp3['unseen']:6.2f}% | all={sp3['all']:6.2f}% | {ms_avg:.0f}ms/st ({tok_s:.0f} tok/s)", flush=True)
+            res["arms"][label] = arm_out
             out_p.write_text(json.dumps(res, indent=2))
-            if sn == "16K" and acc < 80.0 and kind != "dense":
-                print(f"  [{label}] Stopping before 64K because 16K={acc:.2f}% < 80%", flush=True)
+            if sn in ("4K", "16K") and sp3["unseen"] < 75.0:
+                print(f"  [{label}] Stopping early after {sn} because unseen={sp3['unseen']:.2f}% < 75%", flush=True)
                 break
 
-        # Zero-shot 128K evaluation after 64K training!
-        if kind != "dense" and "64K" in arm_out["stages"]:
+        if "64K" in arm_out["stages"]:
             for b in m.blks:
                 b.k_sh = 16
-            zs128 = eval_long(m, val_128k)
-            arm_out["zeroshot_128K_unseen"] = round(zs128, 2)
-            print(f"  [{label:26s} 128K ZEROSHOT (k=16, 2048 pairs!)] unseen={zs128:6.2f}%", flush=True)
+            zs128 = eval_3splits(m, val_128k)
+            arm_out["zeroshot_128K_3splits"] = zs128
+            print(f"  [128K ZEROSHOT {label:32s}] seen={zs128['train']:6.2f}% | unseen={zs128['unseen']:6.2f}% | all={zs128['all']:6.2f}%", flush=True)
 
         arm_out["total_s"] = round(time.perf_counter() - t_arm, 1)
         res["arms"][label] = arm_out
@@ -302,7 +309,7 @@ def main():
         del m, opt
         torch.cuda.empty_cache()
 
-    print(f"DONE_FLAGSHIP_64K -> {out_p}", flush=True)
+    print(f"DONE_FLAGSHIP_64K_V2 -> {out_p}", flush=True)
 
 
 if __name__ == "__main__":
